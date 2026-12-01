@@ -1,0 +1,123 @@
+package com.cztr.routinealarm.r52
+
+import android.content.Context
+import com.cztr.routinealarm.PersonalSchedule
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.time.Instant
+
+data class R52RuntimeCycleReport(
+    val goalId: String,
+    val modelId: String,
+    val startedAt: Instant,
+    val elapsedMs: Long,
+    val completed: Boolean,
+    val cycles: Int,
+    val eventsBefore: Int,
+    val eventsAfter: Int,
+    val lessonsRecorded: Int,
+    val verification: String
+)
+
+/** Real app composition root: persistent memory + remote reasoning + allowlisted local tools. */
+class R52Runtime private constructor(
+    private val core: R52CognitiveCore,
+    private val loop: R52ClosedLoop,
+    private val modelId: String
+) {
+    fun runScheduleIntegrityAudit(): R52RuntimeCycleReport {
+        val start = Instant.now()
+        val startedNanos = System.nanoTime()
+        val before = core.events()
+        val result = loop.run(
+            "Audit the live RoutineAlarm schedule without exposing event titles or spoken text. " +
+                "Use the registered read-only schedule snapshot tool to obtain total event count, " +
+                "enabled count, unique ID count and SHA-256 digest of sorted event IDs. " +
+                "Do not modify schedules. Return a concise evidence-based audit."
+        )
+        val after = core.events()
+        return R52RuntimeCycleReport(
+            goalId = result.goalId,
+            modelId = modelId,
+            startedAt = start,
+            elapsedMs = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0),
+            completed = result.completed,
+            cycles = result.cycles,
+            eventsBefore = before.size,
+            eventsAfter = after.size,
+            lessonsRecorded = after.count { it.type == R52EventType.LESSON_LEARNED } -
+                before.count { it.type == R52EventType.LESSON_LEARNED },
+            verification = result.lastOutcome?.actual ?: result.blockedReason ?: "No outcome"
+        )
+    }
+
+    companion object {
+        fun create(context: Context): R52Runtime {
+            val settings = R52RuntimeSettings(context)
+            check(settings.isConfigured()) {
+                "R52 model gateway is not configured. Set HTTPS gateway URL, model ID and device pairing code."
+            }
+            val credentialProvider = R52GatewaySessionCredentialProvider(
+                gatewayBaseUrl = settings.gatewayBaseUrl,
+                pairingCodeProvider = R52PairingCodeProvider { settings.readPairingCode() },
+                deviceId = settings.deviceId
+            )
+            val spec = R52ToolSpec(
+                id = "r52.schedule.integrity_snapshot",
+                description = "Read-only aggregate audit of RoutineAlarm schedule integrity. Returns counts and a SHA-256 digest of event IDs; never returns titles or spoken text.",
+                risk = R52ToolRisk.READ_ONLY,
+                requiresHumanApproval = false,
+                maxArgumentCount = 0
+            )
+            val tools = listOf(spec)
+            val executor = R52SafeToolExecutor(
+                specs = mapOf(spec.id to spec),
+                handlers = mapOf(spec.id to R52ToolHandler { arguments ->
+                    require(arguments.isEmpty()) { "This tool accepts no arguments." }
+                    scheduleSnapshot(PersonalSchedule.allEvents)
+                }),
+                policy = R52ToolExecutionPolicy(
+                    allowedToolIds = setOf(spec.id),
+                    maxExecutionsPerRun = 3,
+                    maxArgumentCharacters = 512
+                )
+            )
+            val memory = AndroidR52Memory(context)
+            val core = R52CognitiveCore(
+                memory = memory,
+                reasoning = OpenAiResponsesReasoningAdapter(
+                    transport = R52GatewayResponsesTransport(settings.gatewayBaseUrl, credentialProvider),
+                    model = settings.modelId,
+                    availableTools = tools,
+                    reasoningEffort = "medium"
+                )
+            )
+            val verifier = R52OutcomeVerifier { _, outcome ->
+                if (!outcome.success) false else {
+                    runCatching {
+                        val actual = JSONObject(outcome.actual)
+                        val expected = JSONObject(scheduleSnapshot(PersonalSchedule.allEvents))
+                        actual.optInt("total_events", -1) == expected.optInt("total_events", -2) &&
+                            actual.optInt("enabled_events", -1) == expected.optInt("enabled_events", -2) &&
+                            actual.optInt("unique_ids", -1) == expected.optInt("unique_ids", -2) &&
+                            actual.optString("ids_sha256") == expected.optString("ids_sha256")
+                    }.getOrDefault(false)
+                }
+            }
+            return R52Runtime(core, R52ClosedLoop(core, executor, verifier, maxCycles = 3), settings.modelId)
+        }
+
+        private fun scheduleSnapshot(events: List<com.cztr.routinealarm.RoutineEvent>): String {
+            val ids = events.map { it.id }.sorted()
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(ids.joinToString("\n").toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            return JSONObject()
+                .put("total_events", events.size)
+                .put("enabled_events", events.count { it.enabled })
+                .put("unique_ids", ids.toSet().size)
+                .put("ids_sha256", digest)
+                .toString()
+        }
+    }
+}
