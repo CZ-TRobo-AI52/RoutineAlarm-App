@@ -44,6 +44,20 @@ class R52CognitiveCore(
 ) {
     private var state = R52CognitiveState()
 
+    init {
+        val recentEvents = memory.events(20)
+        val restoredLessons = memory.experiences(10).map { "LESSON: " + it.lesson }
+        state = state.copy(
+            workingMemory = (recentEvents.map { it.type.name + ": " + it.summary } + restoredLessons).takeLast(20),
+            world = R52WorldState(
+                lastObservations = recentEvents
+                    .filter { it.type == R52EventType.OBSERVATION }
+                    .map { it.summary }
+                    .takeLast(20)
+            )
+        )
+    }
+
     fun observe(observation: String, facts: Map<String, String> = emptyMap()) {
         state = state.copy(
             world = R52WorldState(
