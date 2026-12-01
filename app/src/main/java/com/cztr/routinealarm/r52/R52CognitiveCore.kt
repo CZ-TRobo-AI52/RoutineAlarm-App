@@ -11,10 +11,22 @@ class HeuristicR52ReasoningAdapter : R52ReasoningAdapter {
         return R52Plan(
             goalId = "pending",
             steps = listOf(
-                R52PlanStep(description = "Understand the task and identify success criteria."),
-                R52PlanStep(description = "Execute the smallest safe experiment."),
-                R52PlanStep(description = "Observe the outcome and revise the plan if necessary."),
-                R52PlanStep(description = "Verify the result against the success criteria.")
+                R52PlanStep(
+                    description = "Understand the task and identify success criteria.",
+                    successCriteria = listOf("Task requirements are explicit.")
+                ),
+                R52PlanStep(
+                    description = "Execute the smallest safe experiment.",
+                    successCriteria = listOf("An observable outcome is produced.")
+                ),
+                R52PlanStep(
+                    description = "Observe the outcome and revise the plan if necessary.",
+                    successCriteria = listOf("Prediction error is recorded.")
+                ),
+                R52PlanStep(
+                    description = "Verify the result against the success criteria.",
+                    successCriteria = listOf("Result is independently verified.")
+                )
             ),
             rationale = "Generic fallback plan; a model-backed adapter can replace it.",
             confidence = 0.35
@@ -57,7 +69,11 @@ class R52CognitiveCore(
                 successCriteria = listOf("Task completed and result independently verified.")
             )
         )
-        val rawPlan = reasoning.interpret(task, state)
+        return createPlan(goal)
+    }
+
+    private fun createPlan(goal: R52Goal): R52Plan {
+        val rawPlan = reasoning.interpret(goal.objective, state)
         val plan = rawPlan.copy(goalId = goal.id)
         state = state.copy(
             self = state.self.copy(
@@ -81,6 +97,81 @@ class R52CognitiveCore(
             )
         )
         return plan
+    }
+
+    fun replan(goalId: String, task: String = goals.get(goalId)?.objective ?: ""): R52Plan {
+        val goal = goals.get(goalId) ?: error("Unknown goal: " + goalId)
+        val rawPlan = reasoning.interpret(task, state)
+        val plan = rawPlan.copy(
+            goalId = goal.id,
+            confidence = (rawPlan.confidence * 0.9).coerceIn(0.0, 1.0)
+        )
+        state = state.copy(activePlan = plan, self = state.self.copy(lastCycleAt = Instant.now()))
+        memory.append(
+            R52Event(
+                type = R52EventType.PLAN_CREATED,
+                summary = "Replanned after outcome for " + goal.objective,
+                payload = mapOf("goalId" to goal.id, "stepCount" to plan.steps.size.toString())
+            )
+        )
+        return plan
+    }
+
+    fun goal(goalId: String): R52Goal? = goals.get(goalId)
+
+    fun completeGoal(goalId: String) {
+        val goal = goals.get(goalId) ?: return
+        goals.update(goal.copy(status = R52Goal.Status.COMPLETED, progress = 1.0))
+        state = state.copy(
+            self = state.self.copy(
+                activeGoalIds = goals.active().map { it.id },
+                lastCycleAt = Instant.now()
+            )
+        )
+        memory.append(
+            R52Event(
+                type = R52EventType.OUTCOME_OBSERVED,
+                summary = "Goal completed and independently verified.",
+                payload = mapOf("goalId" to goalId)
+            )
+        )
+    }
+
+    fun blockGoal(goalId: String, reason: String) {
+        val goal = goals.get(goalId) ?: return
+        goals.update(goal.copy(status = R52Goal.Status.BLOCKED))
+        memory.append(
+            R52Event(
+                type = R52EventType.ERROR_DETECTED,
+                summary = "Goal blocked: " + reason,
+                payload = mapOf("goalId" to goalId)
+            )
+        )
+    }
+
+    fun proposeAction(goalId: String, step: R52PlanStep) {
+        memory.append(
+            R52Event(
+                type = R52EventType.ACTION_PROPOSED,
+                summary = step.description,
+                payload = mapOf("goalId" to goalId, "stepId" to step.id)
+            )
+        )
+    }
+
+    fun recordActionExecuted(goalId: String, step: R52PlanStep, result: R52ActionResult) {
+        memory.append(
+            R52Event(
+                type = R52EventType.ACTION_EXECUTED,
+                summary = result.actual,
+                payload = mapOf(
+                    "goalId" to goalId,
+                    "stepId" to step.id,
+                    "success" to result.success.toString(),
+                    "evidence" to result.evidence.name
+                )
+            )
+        )
     }
 
     fun recordOutcome(
@@ -150,5 +241,6 @@ class R52CognitiveCore(
 
     fun snapshot(): R52CognitiveState = state
     fun events(limit: Int = 100): List<R52Event> = memory.events(limit)
+    fun experiences(limit: Int = 100): List<R52Experience> = memory.experiences(limit)
     fun capabilities(): List<R52Capability> = capabilities.all()
 }
