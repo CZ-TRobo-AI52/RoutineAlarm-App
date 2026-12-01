@@ -111,7 +111,7 @@ class R52Runtime private constructor(
             val ids = events.map { it.id }.sorted()
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(ids.joinToString("\n").toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             return JSONObject()
                 .put("total_events", events.size)
                 .put("enabled_events", events.count { it.enabled })
