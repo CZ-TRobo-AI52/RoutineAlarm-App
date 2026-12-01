@@ -21,7 +21,7 @@ class R52GatewaySessionCredentialProvider(
     private val lock = Any()
 
     init {
-        require(gatewayBaseUrl.startsWith("https://")) { "The model gateway must use HTTPS." }
+        require(URL(gatewayBaseUrl).let { it.protocol == "https" && it.host == R52RuntimeSettings.GATEWAY_HOST && it.path.trimEnd('/').isEmpty() }) { "The model gateway host is not trusted." }
         require(deviceId.matches(Regex("[A-Za-z0-9._:-]{8,128}")))
     }
 
