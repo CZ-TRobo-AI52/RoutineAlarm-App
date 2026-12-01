@@ -18,6 +18,7 @@
     </queries>
 
     <application
+        android:name=".R52Application"
         android:allowBackup="true"
         android:backupAgent=".backup.RoutineAlarmBackupAgent"
         android:fullBackupOnly="true"
