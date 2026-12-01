@@ -1,0 +1,29 @@
+name: R52 Model Gateway
+
+on:
+  pull_request:
+    paths:
+      - "backend/r52-model-gateway/**"
+      - ".github/workflows/r52-gateway.yml"
+  push:
+    branches:
+      - "r52/**"
+    paths:
+      - "backend/r52-model-gateway/**"
+      - ".github/workflows/r52-gateway.yml"
+
+jobs:
+  gateway-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/r52-model-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile gateway
+        run: python -m py_compile server.py test_server.py
+      - name: Run gateway tests
+        run: python -m unittest -v test_server.py
