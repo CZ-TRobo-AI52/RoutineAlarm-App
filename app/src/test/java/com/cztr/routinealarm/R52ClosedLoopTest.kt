@@ -11,7 +11,7 @@ class R52ClosedLoopTest {
         val loop = R52ClosedLoop(
             core = core,
             executor = R52ActionExecutor { step ->
-                R52ActionResult(true, "Executed: " + step.description, 0.0, R52EvidenceLevel.TESTED)
+                R52ActionResult(true, "Executed: " + step.description, 0.0, R52EvidenceLevel.VERIFIED)
             }
         )
         val result = loop.run("Perform a safe test action")
