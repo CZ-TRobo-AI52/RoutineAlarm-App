@@ -26,7 +26,9 @@ data class R52ClosedLoopResult(
 class R52ClosedLoop(
     private val core: R52CognitiveCore,
     private val executor: R52ActionExecutor,
-    private val verifier: R52OutcomeVerifier = R52OutcomeVerifier { _, result -> result.success },
+    private val verifier: R52OutcomeVerifier = R52OutcomeVerifier { _, result ->
+        result.success && result.evidence == R52EvidenceLevel.VERIFIED
+    },
     private val maxCycles: Int = 8
 ) {
     init { require(maxCycles in 1..20) }
@@ -56,6 +58,7 @@ class R52ClosedLoop(
             )
 
             if (verified) {
+                core.observe("VERIFIED_STEP: " + step.description)
                 val remaining = plan.steps.drop(1)
                 if (remaining.isEmpty()) {
                     core.completeGoal(plan.goalId)
