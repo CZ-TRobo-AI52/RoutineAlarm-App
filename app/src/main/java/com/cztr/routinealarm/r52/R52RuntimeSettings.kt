@@ -13,10 +13,14 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Stores the device pairing code encrypted with an Android Keystore AES-GCM key. */
 class R52RuntimeSettings(context: Context) {
+    companion object {
+        const val GATEWAY_HOST = "r52-model-gateway-production.up.railway.app"
+        const val DEFAULT_GATEWAY_URL = "https://r52-model-gateway-production.up.railway.app"
+    }
     private val prefs = context.applicationContext.getSharedPreferences("r52_runtime_settings_v1", Context.MODE_PRIVATE)
 
     val gatewayBaseUrl: String
-        get() = prefs.getString("gateway_base_url", "https://r52-model-gateway-production.up.railway.app")?.trim().orEmpty()
+        get() = prefs.getString("gateway_base_url", DEFAULT_GATEWAY_URL)?.trim().orEmpty()
 
     val modelId: String
         get() = prefs.getString("model_id", "gpt-6.2-sol")?.trim().orEmpty()
@@ -30,7 +34,11 @@ class R52RuntimeSettings(context: Context) {
         modelId.isNotBlank() && readPairingCode().length >= 24
 
     fun configure(gatewayUrl: String, model: String, pairingCode: String? = null) {
-        require(gatewayUrl.trim().startsWith("https://")) { "Gateway URL must use HTTPS." }
+        val parsedGateway = java.net.URI(gatewayUrl.trim())
+        require(parsedGateway.scheme == "https" && parsedGateway.host == GATEWAY_HOST &&
+            (parsedGateway.path.isNullOrEmpty() || parsedGateway.path == "/") && parsedGateway.query == null) {
+            "Gateway URL must use the pinned R52 Railway HTTPS host."
+        }
         require(model.trim().matches(Regex("[A-Za-z0-9._:-]{2,100}"))) { "Invalid model ID." }
         prefs.edit()
             .putString("gateway_base_url", gatewayUrl.trim().trimEnd('/'))
