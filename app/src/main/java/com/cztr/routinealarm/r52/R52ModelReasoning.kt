@@ -2,15 +2,10 @@ package com.cztr.routinealarm.r52
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 
 fun interface R52ModelCredentialProvider { fun token(): String }
 fun interface R52ResponsesTransport { fun createResponse(request: JSONObject): JSONObject }
 
-/** Must use a short-lived, scoped credential issued by the authenticated R52 backend. */
 /** Produces typed plans via Responses API JSON Schema output. Invoke on a background worker. */
 class OpenAiResponsesReasoningAdapter(
     private val transport: R52ResponsesTransport,
@@ -84,8 +79,15 @@ class OpenAiResponsesReasoningAdapter(
             )
         }
         require(steps.isNotEmpty()) { "Model returned an empty plan." }
-        return R52Plan("pending", steps, json.getString("rationale"),
-            json.getDouble("confidence").coerceIn(0.0, 1.0))
+        val usage = response.optJSONObject("usage")
+        return R52Plan(
+            goalId = "pending",
+            steps = steps,
+            rationale = json.getString("rationale"),
+            confidence = json.getDouble("confidence").coerceIn(0.0, 1.0),
+            inputTokens = usage?.optInt("input_tokens", 0) ?: 0,
+            outputTokens = usage?.optInt("output_tokens", 0) ?: 0
+        )
     }
 
     private fun extractText(response: JSONObject): String {
