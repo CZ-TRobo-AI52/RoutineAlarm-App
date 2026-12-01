@@ -12,10 +12,15 @@ data class R52RuntimeCycleReport(
     val startedAt: Instant,
     val elapsedMs: Long,
     val completed: Boolean,
-    val cycles: Int,
+    val trials: Int,
+    val passedTrials: Int,
+    val successRate: Double,
+    val repeatable: Boolean,
     val eventsBefore: Int,
     val eventsAfter: Int,
     val lessonsRecorded: Int,
+    val inputTokens: Int,
+    val outputTokens: Int,
     val verification: String
 )
 
@@ -25,29 +30,52 @@ class R52Runtime private constructor(
     private val loop: R52ClosedLoop,
     private val modelId: String
 ) {
-    fun runScheduleIntegrityAudit(): R52RuntimeCycleReport {
+    /** Runs the same non-destructive real-app benchmark repeatedly against the live local schedule. */
+    fun runScheduleIntegrityAudit(trials: Int = 3): R52RuntimeCycleReport {
+        require(trials in 1..5) { "Trial count must be between 1 and 5." }
         val start = Instant.now()
         val startedNanos = System.nanoTime()
         val before = core.events()
-        val result = loop.run(
-            "Audit the live RoutineAlarm schedule without exposing event titles or spoken text. " +
-                "Use the registered read-only schedule snapshot tool to obtain total event count, " +
-                "enabled count, unique ID count and SHA-256 digest of sorted event IDs. " +
-                "Do not modify schedules. Return a concise evidence-based audit."
-        )
+        val outcomes = mutableListOf<String>()
+        var passed = 0
+        var inputTokens = 0
+        var outputTokens = 0
+        var lastGoalId = ""
+        repeat(trials) {
+            val result = loop.run(
+                "Audit the live RoutineAlarm schedule without exposing event titles or spoken text. " +
+                    "Use the registered read-only schedule snapshot tool to obtain total event count, " +
+                    "enabled count, unique ID count and SHA-256 digest of sorted event IDs. " +
+                    "Do not modify schedules. Return a concise evidence-based audit. " +
+                    "This is repeat trial " + (it + 1) + " of " + trials + "."
+            )
+            lastGoalId = result.goalId
+            if (result.completed) passed += 1
+            result.lastOutcome?.actual?.let { outcomes += it }
+            inputTokens += result.finalPlan?.inputTokens ?: 0
+            outputTokens += result.finalPlan?.outputTokens ?: 0
+        }
         val after = core.events()
+        val repeatable = outcomes.size == trials && outcomes.distinct().size == 1
+        val successRate = passed.toDouble() / trials.toDouble()
+        val completed = passed == trials && repeatable
         return R52RuntimeCycleReport(
-            goalId = result.goalId,
+            goalId = lastGoalId,
             modelId = modelId,
             startedAt = start,
             elapsedMs = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0),
-            completed = result.completed,
-            cycles = result.cycles,
+            completed = completed,
+            trials = trials,
+            passedTrials = passed,
+            successRate = successRate,
+            repeatable = repeatable,
             eventsBefore = before.size,
             eventsAfter = after.size,
             lessonsRecorded = after.count { it.type == R52EventType.LESSON_LEARNED } -
                 before.count { it.type == R52EventType.LESSON_LEARNED },
-            verification = result.lastOutcome?.actual ?: result.blockedReason ?: "No outcome"
+            inputTokens = inputTokens,
+            outputTokens = outputTokens,
+            verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
 
