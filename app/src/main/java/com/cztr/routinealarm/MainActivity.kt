@@ -373,6 +373,7 @@ class MainActivity : Activity() {
                 model = modelInput.text.toString(),
                 pairingCode = pairingInput.text.toString().takeIf { it.isNotBlank() }
             )
+            check(settings.isConfigured()) { "Pairing-Code fehlt oder ist nicht lesbar." }
             pairingInput.setText("")
             true
         }.getOrElse {
@@ -397,7 +398,9 @@ class MainActivity : Activity() {
                     isEnabled = true
                     result.onSuccess { report ->
                         status.text = "Zyklus " + (if (report.completed) "verifiziert" else "nicht abgeschlossen") +
-                            " · " + report.cycles + " Schritte · " + report.elapsedMs + " ms · " +
+                            " · " + report.passedTrials + "/" + report.trials + " Trials · " +
+                            report.modelCalls + " Modellaufrufe · " + report.inputTokens + "/" +
+                            report.outputTokens + " Tokens · " + report.elapsedMs + " ms · " +
                             report.lessonsRecorded + " Lernereignisse. " + report.verification
                     }.onFailure { failure ->
                         status.text = "Zyklus fehlgeschlagen: " + (failure.message ?: failure.javaClass.simpleName)
