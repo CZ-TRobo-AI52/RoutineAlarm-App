@@ -8,7 +8,10 @@ data class R52ActionResult(
     val details: String = ""
 )
 
-fun interface R52ActionExecutor { fun execute(step: R52PlanStep): R52ActionResult }
+fun interface R52ActionExecutor {
+    fun execute(step: R52PlanStep): R52ActionResult
+    fun beginRun() {}
+}
 fun interface R52OutcomeVerifier { fun verify(goal: R52Goal, result: R52ActionResult): Boolean }
 
 data class R52ClosedLoopResult(
@@ -29,6 +32,7 @@ class R52ClosedLoop(
     init { require(maxCycles in 1..20) }
 
     fun run(task: String, priority: Int = 50): R52ClosedLoopResult {
+        executor.beginRun()
         var plan = core.acceptTask(task, priority)
         var lastOutcome: R52ActionResult? = null
 
