@@ -19,6 +19,7 @@ import urllib.request
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 HOST = "0.0.0.0"
 PORT = int(os.environ.get("PORT", "8080"))
@@ -131,34 +132,133 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json(self) -> dict[str, Any] | None:
+    def read_body(self) -> bytes | None:
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BODY:
                 return None
-            value = json.loads(self.rfile.read(length))
+            return self.rfile.read(length)
+        except Exception:
+            return None
+
+    def read_json(self) -> dict[str, Any] | None:
+        try:
+            raw = self.read_body()
+            value = json.loads(raw) if raw is not None else None
             return value if isinstance(value, dict) else None
         except Exception:
             return None
 
+    def send_html(self, status: int, document: str) -> None:
+        body = document.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:
-        if self.path == "/health":
+        path = urlsplit(self.path).path
+        if path == "/self-test":
+            self.send_html(200, """<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>R52 Gateway self-test</title><body><main><h1>Robo-AI52 Gateway self-test</h1><p>Runs one short, non-stored model request using the configured key.</p><form method=\"post\" action=\"/self-test\"><label>Gateway pairing code <input type=\"password\" name=\"pairing_code\" required autocomplete=\"off\"></label><button type=\"submit\">Run one model test</button></form><p>The code is sent over HTTPS and is not included in the response or application logs.</p></main></body></html>""")
+            return
+        if path == "/health":
             self.send_json(200, {"status": "alive"})
             return
-        if self.path == "/ready":
+        if path == "/ready":
             status = 200 if ready() else 503
             self.send_json(status, {"ready": ready(), "configured": configured()})
             return
         self.send_json(404, {"error": "not_found"})
 
     def do_POST(self) -> None:
-        if self.path == "/v1/r52/session":
+        path = urlsplit(self.path).path
+        if path == "/self-test":
+            self.run_self_test()
+            return
+        if path == "/v1/r52/session":
             self.create_session()
             return
-        if self.path == "/v1/r52/responses":
+        if path == "/v1/r52/responses":
             self.proxy_responses()
             return
         self.send_json(404, {"error": "not_found"})
+
+    def run_self_test(self) -> None:
+        if not ready():
+            self.send_json(503, {"ok": False, "category": "gateway_not_ready"})
+            return
+        client_ip = self.client_address[0] or "unknown"
+        if not rate_allowed("self-test:" + client_ip, 3):
+            self.send_json(429, {"ok": False, "category": "rate_limited"})
+            return
+        raw = self.read_body()
+        if raw is None:
+            self.send_json(400, {"ok": False, "category": "invalid_request"})
+            return
+        try:
+            form = parse_qs(raw.decode("utf-8"), keep_blank_values=True, max_num_fields=4)
+            supplied = form.get("pairing_code", [""])[0]
+        except Exception:
+            self.send_json(400, {"ok": False, "category": "invalid_request"})
+            return
+        expected = os.environ["R52_PAIRING_CODE"]
+        if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+            self.send_json(401, {"ok": False, "category": "invalid_pairing"})
+            return
+
+        model = sorted(allowed_models())[0]
+        request_body = {
+            "model": model,
+            "input": "Reply with exactly this text and nothing else: R52_GATEWAY_OK",
+            "max_output_tokens": 24,
+            "store": False,
+        }
+        upstream = urllib.request.Request(
+            "https://api.openai.com/v1/responses",
+            data=json_bytes(request_body),
+            headers={
+                "Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        started = time.monotonic()
+        try:
+            with urllib.request.urlopen(upstream, timeout=30) as response:
+                payload = response.read(32 * 1024 + 1)
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                if len(payload) > 32 * 1024:
+                    self.send_json(502, {"ok": False, "category": "upstream_response_too_large", "model": model, "latency_ms": elapsed_ms})
+                    return
+                result = json.loads(payload)
+                output_text = result.get("output_text", "")
+                if not output_text:
+                    fragments = []
+                    for item in result.get("output", []):
+                        for part in item.get("content", []):
+                            if part.get("type") == "output_text":
+                                fragments.append(str(part.get("text", "")))
+                    output_text = "".join(fragments)
+                passed = "R52_GATEWAY_OK" in output_text
+                self.send_json(200 if passed else 502, {
+                    "ok": passed,
+                    "category": "model_response_verified" if passed else "unexpected_model_output",
+                    "model": model,
+                    "latency_ms": elapsed_ms,
+                    "response_check": "passed" if passed else "failed",
+                })
+        except urllib.error.HTTPError as error:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            categories = {401: "openai_authentication_failed", 403: "openai_permission_or_model_rejected", 404: "openai_model_not_found", 429: "openai_rate_limit_or_quota", 400: "openai_request_rejected"}
+            self.send_json(502, {"ok": False, "category": categories.get(error.code, "openai_provider_error"), "upstream_status": error.code, "model": model, "latency_ms": elapsed_ms})
+        except Exception:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            self.send_json(502, {"ok": False, "category": "openai_provider_unavailable", "model": model, "latency_ms": elapsed_ms})
 
     def create_session(self) -> None:
         if not configured()["pairing_code"] or not configured()["signing_secret"]:
