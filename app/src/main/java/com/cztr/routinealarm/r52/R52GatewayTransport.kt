@@ -68,7 +68,7 @@ class R52GatewayResponsesTransport(
     private val connectTimeoutMs: Int = 10000,
     private val readTimeoutMs: Int = 60000
 ) : R52ResponsesTransport {
-    init { require(gatewayBaseUrl.startsWith("https://")) { "The model gateway must use HTTPS." } }
+    init { require(URL(gatewayBaseUrl).let { it.protocol == "https" && it.host == R52RuntimeSettings.GATEWAY_HOST && it.path.trimEnd('/').isEmpty() }) { "The model gateway host is not trusted." } }
 
     override fun createResponse(request: JSONObject): JSONObject {
         require(request.optBoolean("store", true).not()) { "Responses storage must remain disabled." }
