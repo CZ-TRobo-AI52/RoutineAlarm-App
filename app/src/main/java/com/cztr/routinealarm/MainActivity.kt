@@ -331,6 +331,81 @@ class MainActivity : Activity() {
         root.addView(date)
     }
 
+
+    private fun addR52Card(root: LinearLayout) {
+        val settings = com.cztr.routinealarm.r52.R52RuntimeSettings(this)
+        val card = cardContainer()
+        card.addView(sectionLabel("ROBO-AI52 · MODELLGESTÜTZTER LERNZYKLUS"))
+        card.addView(secondaryText(
+            "Read-only-Aufgabe: Routineplan aggregiert prüfen. Ereignistitel und gesprochene Inhalte werden nicht an das Modell übertragen."
+        ))
+
+        val gatewayInput = EditText(this).apply {
+            hint = "HTTPS-Modellgateway-URL"
+            setSingleLine(true)
+            setText(settings.gatewayBaseUrl)
+        }
+        val modelInput = EditText(this).apply {
+            hint = "OpenAI-Modell-ID (muss im Gateway freigegeben sein)"
+            setSingleLine(true)
+            setText(settings.modelId)
+        }
+        val pairingInput = EditText(this).apply {
+            hint = "Geräte-Pairing-Code"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        card.addView(gatewayInput)
+        card.addView(modelInput)
+        card.addView(pairingInput)
+
+        val status = secondaryText(
+            if (settings.isConfigured()) "Gateway-Konfiguration gespeichert. Der Modellzugriff wird erst beim Start geprüft."
+            else "Noch nicht gekoppelt. Gateway, Modell-ID und Pairing-Code eintragen."
+        )
+        card.addView(status)
+
+        fun persistSettings(): Boolean = runCatching {
+            settings.configure(
+                gatewayUrl = gatewayInput.text.toString(),
+                model = modelInput.text.toString(),
+                pairingCode = pairingInput.text.toString().takeIf { it.isNotBlank() }
+            )
+            pairingInput.setText("")
+            true
+        }.getOrElse {
+            status.text = "Konfigurationsfehler: " + (it.message ?: "Ungültige Eingabe")
+            false
+        }
+
+        card.addView(secondaryButton("Verbindungseinstellungen sicher speichern").apply {
+            setOnClickListener {
+                if (persistSettings()) {
+                    status.text = "Gespeichert. Der Pairing-Code liegt verschlüsselt im Android Keystore."
+                    Toast.makeText(this@MainActivity, "Robo-AI52-Einstellungen gespeichert.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        card.addView(secondaryButton("Read-only-Lernzyklus starten").apply {
+            setOnClickListener {
+                if (!persistSettings()) return@setOnClickListener
+                isEnabled = false
+                status.text = "Modellverbindung wird hergestellt; Aufgabe läuft im Hintergrund …"
+                (application as R52Application).runScheduleIntegrityAudit { result ->
+                    isEnabled = true
+                    result.onSuccess { report ->
+                        status.text = "Zyklus " + (if (report.completed) "verifiziert" else "nicht abgeschlossen") +
+                            " · " + report.cycles + " Schritte · " + report.elapsedMs + " ms · " +
+                            report.lessonsRecorded + " Lernereignisse. " + report.verification
+                    }.onFailure { failure ->
+                        status.text = "Zyklus fehlgeschlagen: " + (failure.message ?: failure.javaClass.simpleName)
+                    }
+                }
+            }
+        })
+        root.addView(card, spacedMatchWidth())
+    }
+
     private fun addTestAlarmCard(root: LinearLayout) {
         val card = cardContainer()
         card.addView(sectionLabel("TESTWECKER"))
