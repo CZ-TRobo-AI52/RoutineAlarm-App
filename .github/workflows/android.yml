@@ -138,3 +138,16 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/RoutineAlarm-release.sha256
           if-no-files-found: error
+
+  gateway-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository laden
+        uses: actions/checkout@v5
+      - name: Python 3.12 einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Gateway-Sicherheitstests
+        working-directory: backend/r52-model-gateway
+        run: python -m unittest -v test_server.py
