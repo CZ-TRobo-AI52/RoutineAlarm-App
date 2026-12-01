@@ -19,6 +19,7 @@ data class R52RuntimeCycleReport(
     val eventsBefore: Int,
     val eventsAfter: Int,
     val lessonsRecorded: Int,
+    val modelCalls: Int,
     val inputTokens: Int,
     val outputTokens: Int,
     val verification: String
@@ -28,7 +29,8 @@ data class R52RuntimeCycleReport(
 class R52Runtime private constructor(
     private val core: R52CognitiveCore,
     private val loop: R52ClosedLoop,
-    private val modelId: String
+    private val modelId: String,
+    private val usageTracker: R52ModelUsageTracker
 ) {
     /** Runs the same non-destructive real-app benchmark repeatedly against the live local schedule. */
     fun runScheduleIntegrityAudit(trials: Int = 3): R52RuntimeCycleReport {
@@ -36,10 +38,9 @@ class R52Runtime private constructor(
         val start = Instant.now()
         val startedNanos = System.nanoTime()
         val before = core.events()
+        val usageBefore = usageTracker.snapshot()
         val outcomes = mutableListOf<String>()
         var passed = 0
-        var inputTokens = 0
-        var outputTokens = 0
         var lastGoalId = ""
         repeat(trials) {
             val result = loop.run(
@@ -52,11 +53,10 @@ class R52Runtime private constructor(
             lastGoalId = result.goalId
             if (result.completed) passed += 1
             result.lastOutcome?.actual?.let { outcomes += it }
-            inputTokens += result.finalPlan?.inputTokens ?: 0
-            outputTokens += result.finalPlan?.outputTokens ?: 0
         }
         val after = core.events()
         val repeatable = outcomes.size == trials && outcomes.distinct().size == 1
+        val usageAfter = usageTracker.snapshot()
         val successRate = passed.toDouble() / trials.toDouble()
         val completed = passed == trials && repeatable
         return R52RuntimeCycleReport(
@@ -73,8 +73,9 @@ class R52Runtime private constructor(
             eventsAfter = after.size,
             lessonsRecorded = after.count { it.type == R52EventType.LESSON_LEARNED } -
                 before.count { it.type == R52EventType.LESSON_LEARNED },
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
+            modelCalls = usageAfter.calls - usageBefore.calls,
+            inputTokens = usageAfter.inputTokens - usageBefore.inputTokens,
+            outputTokens = usageAfter.outputTokens - usageBefore.outputTokens,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
@@ -111,13 +112,15 @@ class R52Runtime private constructor(
                 )
             )
             val memory = AndroidR52Memory(context)
+            val usageTracker = R52ModelUsageTracker()
             val core = R52CognitiveCore(
                 memory = memory,
                 reasoning = OpenAiResponsesReasoningAdapter(
                     transport = R52GatewayResponsesTransport(settings.gatewayBaseUrl, credentialProvider),
                     model = settings.modelId,
                     availableTools = tools,
-                    reasoningEffort = "medium"
+                    reasoningEffort = "medium",
+                    usageTracker = usageTracker
                 )
             )
             val verifier = R52OutcomeVerifier { _, outcome ->
@@ -132,7 +135,7 @@ class R52Runtime private constructor(
                     }.getOrDefault(false)
                 }
             }
-            return R52Runtime(core, R52ClosedLoop(core, executor, verifier, maxCycles = 3), settings.modelId)
+            return R52Runtime(core, R52ClosedLoop(core, executor, verifier, maxCycles = 3), settings.modelId, usageTracker)
         }
 
         private fun scheduleSnapshot(events: List<com.cztr.routinealarm.RoutineEvent>): String {
