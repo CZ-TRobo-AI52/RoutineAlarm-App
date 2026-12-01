@@ -171,6 +171,7 @@ class MainActivity : Activity() {
                     }
                 })
                 addTestAlarmCard(root)
+                addR52Card(root)
             }
             AppDestination.PLAN -> {
                 val planInput = com.cztr.routinealarm.ui.plan.PlanProjectionSource.from(
