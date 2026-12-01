@@ -55,7 +55,14 @@ data class R52PlanStep(
     val arguments: Map<String, String> = emptyMap()
 )
 
-data class R52Plan(\n    val goalId: String,\n    val steps: List<R52PlanStep>,\n    val rationale: String,\n    val confidence: Double,\n    val inputTokens: Int = 0,\n    val outputTokens: Int = 0\n)
+data class R52Plan(
+    val goalId: String,
+    val steps: List<R52PlanStep>,
+    val rationale: String,
+    val confidence: Double,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0
+)
 
 data class R52Experience(
     val eventId: String,
