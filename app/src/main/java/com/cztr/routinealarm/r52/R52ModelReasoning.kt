@@ -7,11 +7,10 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Must return a short-lived, scoped credential from the authenticated backend; never bundle a provider key. */
 fun interface R52ModelCredentialProvider { fun token(): String }
 fun interface R52ResponsesTransport { fun createResponse(request: JSONObject): JSONObject }
 
-/** Synchronous HTTP transport. Invoke from a background worker, never the Android main thread. */
+/** Must use a short-lived, scoped credential issued by the authenticated R52 backend. */
 class OpenAiResponsesHttpTransport(
     private val credentials: R52ModelCredentialProvider,
     private val connectTimeoutMs: Int = 10000,
@@ -39,7 +38,7 @@ class OpenAiResponsesHttpTransport(
     }
 }
 
-/** Produces typed plans via Responses API JSON Schema output. */
+/** Produces typed plans via Responses API JSON Schema output. Invoke on a background worker. */
 class OpenAiResponsesReasoningAdapter(
     private val transport: R52ResponsesTransport,
     private val model: String,
@@ -62,14 +61,17 @@ class OpenAiResponsesReasoningAdapter(
             .put("world_facts", JSONObject(state.world.facts))
             .put("known_limitations", JSONArray(state.self.knownLimitations))
             .put("available_tools", tools)
+        val argumentPair = JSONObject().put("type", "object").put("additionalProperties", false)
+            .put("properties", JSONObject()
+                .put("key", JSONObject().put("type", "string"))
+                .put("value", JSONObject().put("type", "string")))
+            .put("required", JSONArray(listOf("key", "value")))
         val stepSchema = JSONObject().put("type", "object").put("additionalProperties", false)
             .put("properties", JSONObject()
                 .put("description", JSONObject().put("type", "string"))
                 .put("tool_id", JSONObject().put("type", "string"))
-                .put("arguments", JSONObject().put("type", "object")
-                    .put("additionalProperties", JSONObject().put("type", "string")))
-                .put("success_criteria", JSONObject().put("type", "array")
-                    .put("items", JSONObject().put("type", "string"))))
+                .put("arguments", JSONObject().put("type", "array").put("items", argumentPair))
+                .put("success_criteria", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))))
             .put("required", JSONArray(listOf("description", "tool_id", "arguments", "success_criteria")))
         val schema = JSONObject().put("type", "object").put("additionalProperties", false)
             .put("properties", JSONObject()
@@ -92,8 +94,14 @@ class OpenAiResponsesReasoningAdapter(
         val array = json.getJSONArray("steps")
         val steps = (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
-            val argsJson = item.optJSONObject("arguments") ?: JSONObject()
-            val args = argsJson.keys().asSequence().associateWith { key -> argsJson.getString(key) }
+            val argsArray = item.optJSONArray("arguments") ?: JSONArray()
+            val args = linkedMapOf<String, String>()
+            for (j in 0 until argsArray.length()) {
+                val pair = argsArray.getJSONObject(j)
+                val key = pair.getString("key")
+                require(key !in args) { "Duplicate tool argument key." }
+                args[key] = pair.getString("value")
+            }
             val criteria = item.optJSONArray("success_criteria") ?: JSONArray()
             R52PlanStep(
                 description = item.getString("description"),
