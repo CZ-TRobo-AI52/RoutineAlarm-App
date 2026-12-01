@@ -16,10 +16,10 @@ class R52RuntimeSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("r52_runtime_settings_v1", Context.MODE_PRIVATE)
 
     val gatewayBaseUrl: String
-        get() = prefs.getString("gateway_base_url", "")?.trim().orEmpty()
+        get() = prefs.getString("gateway_base_url", "https://r52-model-gateway-production.up.railway.app")?.trim().orEmpty()
 
     val modelId: String
-        get() = prefs.getString("model_id", "")?.trim().orEmpty()
+        get() = prefs.getString("model_id", "gpt-6.2-sol")?.trim().orEmpty()
 
     val deviceId: String
         get() = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
