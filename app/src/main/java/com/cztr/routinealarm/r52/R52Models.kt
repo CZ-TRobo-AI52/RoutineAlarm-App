@@ -43,30 +43,19 @@ data class R52Capability(
     val lastError: String? = null
 )
 
-data class R52CapabilityRequirement(
-    val capabilityId: String,
-    val minimumScore: Double
-)
-
-data class R52CapabilityGap(
-    val requirement: R52CapabilityRequirement,
-    val currentScore: Double,
-    val deficit: Double
-)
+data class R52CapabilityRequirement(val capabilityId: String, val minimumScore: Double)
+data class R52CapabilityGap(val requirement: R52CapabilityRequirement, val currentScore: Double, val deficit: Double)
 
 data class R52PlanStep(
     val id: String = UUID.randomUUID().toString(),
     val description: String,
     val requiredCapabilities: List<R52CapabilityRequirement> = emptyList(),
-    val successCriteria: List<String> = emptyList()
+    val successCriteria: List<String> = emptyList(),
+    val toolId: String? = null,
+    val arguments: Map<String, String> = emptyMap()
 )
 
-data class R52Plan(
-    val goalId: String,
-    val steps: List<R52PlanStep>,
-    val rationale: String,
-    val confidence: Double
-)
+data class R52Plan(val goalId: String, val steps: List<R52PlanStep>, val rationale: String, val confidence: Double)
 
 data class R52Experience(
     val eventId: String,
@@ -87,18 +76,13 @@ data class R52SelfModel(
     val lastCycleAt: Instant? = null
 )
 
-data class R52WorldState(
-    val facts: Map<String, String> = emptyMap(),
-    val lastObservations: List<String> = emptyList()
-)
-
+data class R52WorldState(val facts: Map<String, String> = emptyMap(), val lastObservations: List<String> = emptyList())
 data class R52CognitiveState(
     val self: R52SelfModel = R52SelfModel(),
     val world: R52WorldState = R52WorldState(),
     val workingMemory: List<String> = emptyList(),
     val activePlan: R52Plan? = null
 )
-
 data class R52ImprovementProposal(
     val targetCapability: String,
     val hypothesis: String,
@@ -106,7 +90,6 @@ data class R52ImprovementProposal(
     val expectedGain: Double,
     val rollbackCondition: String
 )
-
 data class R52BenchmarkResult(
     val capabilityId: String,
     val score: Double,
