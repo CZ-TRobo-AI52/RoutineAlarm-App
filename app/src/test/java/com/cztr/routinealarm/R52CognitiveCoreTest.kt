@@ -64,4 +64,30 @@ class R52CognitiveCoreTest {
         )
         assertEquals(R52AgentRole.VERIFIER, decision.selected?.role)
     }
+
+    @Test
+    fun durableEventsAndLessonsHydrateTheNextCoreInstance() {
+        val memory = InMemoryR52Memory()
+        memory.append(
+            R52Event(
+                type = R52EventType.OBSERVATION,
+                summary = "previous schedule audit observed"
+            )
+        )
+        memory.remember(
+            R52Experience(
+                eventId = "prior-experience",
+                goalId = "prior-goal",
+                expected = "stable schedule",
+                actual = "stable schedule",
+                error = 0.0,
+                lesson = "repeat the independent digest check"
+            )
+        )
+
+        val restored = R52CognitiveCore(memory = memory)
+        assertTrue(restored.snapshot().workingMemory.any { it.contains("previous schedule audit observed") })
+        assertTrue(restored.snapshot().workingMemory.any { it.contains("repeat the independent digest check") })
+        assertTrue(restored.snapshot().world.lastObservations.contains("previous schedule audit observed"))
+    }
 }
