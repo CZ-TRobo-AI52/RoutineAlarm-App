@@ -6,12 +6,32 @@ import org.json.JSONObject
 fun interface R52ModelCredentialProvider { fun token(): String }
 fun interface R52ResponsesTransport { fun createResponse(request: JSONObject): JSONObject }
 
+data class R52ModelUsageSnapshot(val calls: Int, val inputTokens: Int, val outputTokens: Int)
+
+class R52ModelUsageTracker {
+    private val lock = Any()
+    private var calls = 0
+    private var inputTokens = 0
+    private var outputTokens = 0
+
+    fun record(input: Int, output: Int) = synchronized(lock) {
+        calls += 1
+        inputTokens += input.coerceAtLeast(0)
+        outputTokens += output.coerceAtLeast(0)
+    }
+
+    fun snapshot(): R52ModelUsageSnapshot = synchronized(lock) {
+        R52ModelUsageSnapshot(calls, inputTokens, outputTokens)
+    }
+}
+
 /** Produces typed plans via Responses API JSON Schema output. Invoke on a background worker. */
 class OpenAiResponsesReasoningAdapter(
     private val transport: R52ResponsesTransport,
     private val model: String,
     private val availableTools: List<R52ToolSpec>,
-    private val reasoningEffort: String = "medium"
+    private val reasoningEffort: String = "medium",
+    private val usageTracker: R52ModelUsageTracker? = null
 ) : R52ReasoningAdapter {
     init {
         require(model.isNotBlank())
@@ -80,13 +100,16 @@ class OpenAiResponsesReasoningAdapter(
         }
         require(steps.isNotEmpty()) { "Model returned an empty plan." }
         val usage = response.optJSONObject("usage")
+        val inputTokens = usage?.optInt("input_tokens", 0) ?: 0
+        val outputTokens = usage?.optInt("output_tokens", 0) ?: 0
+        usageTracker?.record(inputTokens, outputTokens)
         return R52Plan(
             goalId = "pending",
             steps = steps,
             rationale = json.getString("rationale"),
             confidence = json.getDouble("confidence").coerceIn(0.0, 1.0),
-            inputTokens = usage?.optInt("input_tokens", 0) ?: 0,
-            outputTokens = usage?.optInt("output_tokens", 0) ?: 0
+            inputTokens = inputTokens,
+            outputTokens = outputTokens
         )
     }
 
