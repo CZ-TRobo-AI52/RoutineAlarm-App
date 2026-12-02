@@ -433,8 +433,15 @@ class TestAlarmNotificationConsumerTest {
         val value = TestAlarmRuntime.putToken(Intent(context, TestAlarmService::class.java), token(item))
         val service = Robolectric.buildService(TestAlarmService::class.java).create()
         services.add(service); service.get().onStartCommand(value, 0, 1)
-        awaitTestOutput(service)
-        return shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(TestAlarmService.NOTIFICATION)!!
+        repeat(8) {
+            awaitTestOutput(service)
+            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+            val current = shadowOf(context.getSystemService(NotificationManager::class.java))
+                .getNotification(TestAlarmService.NOTIFICATION)
+            if (current?.actions?.isNotEmpty() == true) return current
+        }
+        return shadowOf(context.getSystemService(NotificationManager::class.java))
+            .getNotification(TestAlarmService.NOTIFICATION)!!
     }
     private fun action(note: Notification, label: String): Intent {
         val item = note.actions?.singleOrNull { it.title.toString() == label }
