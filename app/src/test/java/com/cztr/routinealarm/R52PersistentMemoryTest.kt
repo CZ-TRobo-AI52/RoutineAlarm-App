@@ -15,29 +15,28 @@ class R52PersistentMemoryTest {
         val context: Context = RuntimeEnvironment.getApplication()
         val name = "r52_usage_test_" + System.nanoTime()
         val first = AndroidR52Memory(context, name)
-        first.append(
-            R52Event(
-                type = R52EventType.MODEL_USAGE_RECORDED,
-                summary = "R52 model request telemetry: RESPONSE_RECEIVED",
-                payload = mapOf(
-                    "requestId" to "request-test-1",
-                    "modelId" to "gpt-6.2-sol",
-                    "promptVersion" to "r52-planner-v2",
-                    "inputTokens" to "1200",
-                    "cachedInputTokens" to "400",
-                    "cacheWriteTokens30m" to "800",
-                    "latencyMs" to "42"
-                )
+        first.appendModelUsage(
+            R52ModelUsageRecord(
+                requestId = "request-test-1",
+                outcome = "RESPONSE_RECEIVED",
+                latencyMs = 42L,
+                inputTokens = 1200,
+                outputTokens = 20,
+                cachedInputTokens = 400,
+                cacheWriteTokens = 800,
+                cacheWriteTokens30m = 800,
+                estimatedCostUsd = 0.00246
             )
         )
 
         val second = AndroidR52Memory(context, name)
-        val event = second.events().single()
-        assertEquals(R52EventType.MODEL_USAGE_RECORDED, event.type)
-        assertEquals("400", event.payload["cachedInputTokens"])
-        assertEquals("r52-planner-v2", event.payload["promptVersion"])
-        assertFalse(event.payload.containsKey("prompt"))
-        assertFalse(event.payload.containsKey("input"))
+        val record = second.modelUsageRecords().single()
+        assertEquals("request-test-1", record.requestId)
+        assertEquals("RESPONSE_RECEIVED", record.outcome)
+        assertEquals(400, record.cachedInputTokens)
+        assertEquals(800, record.cacheWriteTokens30m)
+        assertEquals(0.00246, record.estimatedCostUsd!!, 0.000000001)
+        assertEquals(0, second.events().size)
         second.clear()
     }
 
