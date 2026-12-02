@@ -14,7 +14,8 @@ import org.robolectric.annotation.Config
 class R52ModelReasoningTest {
     @Test
     fun usageTrackerSeparatesCacheReadsAndWrites() {
-        val tracker = R52ModelUsageTracker()
+        val records = mutableListOf<R52ModelUsageRecord>()
+        val tracker = R52ModelUsageTracker { records += it }
         tracker.recordUsage(
             JSONObject(
                 """{
@@ -42,11 +43,14 @@ class R52ModelReasoningTest {
         assertEquals(100, snapshot.cacheWriteTokens12h)
         assertEquals(1.0 / 3.0, snapshot.cacheHitRate, 0.000001)
         assertEquals(23L, snapshot.totalLatencyMs)
+        assertEquals("RESPONSE_RECEIVED", records.single().outcome)
+        assertEquals(1200, records.single().inputTokens)
     }
 
     @Test
     fun usageTrackerHandlesMissingUsageAndTransportFailures() {
-        val tracker = R52ModelUsageTracker()
+        val records = mutableListOf<R52ModelUsageRecord>()
+        val tracker = R52ModelUsageTracker { records += it }
         tracker.recordUsage(null)
         tracker.recordFailure(latencyMs = 7L)
 
@@ -55,6 +59,7 @@ class R52ModelReasoningTest {
         assertEquals(1, snapshot.failedCalls)
         assertEquals(0, snapshot.inputTokens)
         assertEquals(7L, snapshot.totalLatencyMs)
+        assertEquals(listOf("RESPONSE_RECEIVED", "TRANSPORT_FAILED"), records.map { it.outcome })
     }
 
     @Test
