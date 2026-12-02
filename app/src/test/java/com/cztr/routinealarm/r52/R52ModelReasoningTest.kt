@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [31])
 class R52ModelReasoningTest {
     @Test
     fun usageTrackerSeparatesCacheReadsAndWrites() {
