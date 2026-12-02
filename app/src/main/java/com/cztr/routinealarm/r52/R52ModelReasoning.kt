@@ -18,7 +18,8 @@ data class R52ModelUsageSnapshot(
     val cacheWriteTokens12h: Int,
     val failedCalls: Int,
     val totalLatencyMs: Long,
-    val persistenceFailures: Int
+    val persistenceFailures: Int,
+    val estimatedCostUsd: Double?
 ) {
     val cacheHitRate: Double
         get() = if (inputTokens == 0) 0.0 else cachedInputTokens.toDouble() / inputTokens.toDouble()
@@ -34,10 +35,13 @@ data class R52ModelUsageRecord(
     val cachedInputTokens: Int = 0,
     val cacheWriteTokens: Int = 0,
     val cacheWriteTokens30m: Int = 0,
-    val cacheWriteTokens12h: Int = 0
+    val cacheWriteTokens12h: Int = 0,
+    val estimatedCostUsd: Double? = null,
+    val pricingVersion: String = "openai-standard-2026-12-02"
 )
 
 class R52ModelUsageTracker(
+    private val modelId: String? = null,
     private val onRecord: (R52ModelUsageRecord) -> Unit = {}
 ) {
     private val lock = Any()
@@ -51,6 +55,8 @@ class R52ModelUsageTracker(
     private var failedCalls = 0
     private var totalLatencyMs = 0L
     private var persistenceFailures = 0
+    private var estimatedCostUsd = 0.0
+    private var costKnown = modelId == "gpt-6.2-sol"
 
     /** Records provider usage immediately, before response parsing can fail. */
     fun recordUsage(usage: JSONObject?, latencyMs: Long = 0L): String {
@@ -72,6 +78,8 @@ class R52ModelUsageTracker(
             cacheWriteTokens += if (writes > 0) writes else write30m + write12h
             cacheWriteTokens30m += write30m
             cacheWriteTokens12h += write12h
+            val cost = estimateCostUsd(input, output, cached, writes, write30m, write12h, ttl != null)
+            if (cost == null) costKnown = false else estimatedCostUsd += cost
             R52ModelUsageRecord(
                 outcome = "RESPONSE_RECEIVED",
                 latencyMs = safeLatency,
@@ -80,7 +88,8 @@ class R52ModelUsageTracker(
                 cachedInputTokens = cached,
                 cacheWriteTokens = if (writes > 0) writes else write30m + write12h,
                 cacheWriteTokens30m = write30m,
-                cacheWriteTokens12h = write12h
+                cacheWriteTokens12h = write12h,
+                estimatedCostUsd = cost
             )
         }
         persist(record)
@@ -123,8 +132,25 @@ class R52ModelUsageTracker(
             cacheWriteTokens12h = cacheWriteTokens12h,
             failedCalls = failedCalls,
             totalLatencyMs = totalLatencyMs,
-            persistenceFailures = persistenceFailures
+            persistenceFailures = persistenceFailures,
+            estimatedCostUsd = if (costKnown) estimatedCostUsd else null
         )
+    }
+
+    private fun estimateCostUsd(
+        input: Int,
+        output: Int,
+        cached: Int,
+        writes: Int,
+        write30m: Int,
+        write12h: Int,
+        ttlBreakdownPresent: Boolean
+    ): Double? {
+        if (modelId != "gpt-6.2-sol" || (writes > 0 && !ttlBreakdownPresent)) return null
+        if (cached + writes > input || write30m + write12h != writes) return null
+        val ordinaryInput = input - cached - writes
+        val cost = ordinaryInput * 2.0 + cached * 0.10 + write30m * 2.50 + write12h * 5.00 + output * 10.0
+        return cost / 1_000_000.0
     }
 
     private fun persist(record: R52ModelUsageRecord) {
