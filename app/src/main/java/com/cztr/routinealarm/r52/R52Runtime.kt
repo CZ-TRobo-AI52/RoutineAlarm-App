@@ -30,6 +30,7 @@ data class R52RuntimeCycleReport(
     val failedModelCalls: Int,
     val totalModelLatencyMs: Long,
     val usagePersistenceFailures: Int,
+    val estimatedCostUsd: Double?,
     val verification: String
 ) {
     val cacheHitRate: Double
@@ -95,6 +96,8 @@ class R52Runtime private constructor(
             failedModelCalls = usageAfter.failedCalls - usageBefore.failedCalls,
             totalModelLatencyMs = usageAfter.totalLatencyMs - usageBefore.totalLatencyMs,
             usagePersistenceFailures = usageAfter.persistenceFailures - usageBefore.persistenceFailures,
+            estimatedCostUsd = if (usageBefore.estimatedCostUsd != null && usageAfter.estimatedCostUsd != null)
+                usageAfter.estimatedCostUsd - usageBefore.estimatedCostUsd else null,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
@@ -131,7 +134,7 @@ class R52Runtime private constructor(
                 )
             )
             val memory = AndroidR52Memory(context)
-            val usageTracker = R52ModelUsageTracker { record ->
+            val usageTracker = R52ModelUsageTracker(modelId = settings.modelId) { record ->
                 val payload = mapOf(
                     "requestId" to record.requestId,
                     "modelId" to settings.modelId,
@@ -143,7 +146,9 @@ class R52Runtime private constructor(
                     "cachedInputTokens" to record.cachedInputTokens.toString(),
                     "cacheWriteTokens" to record.cacheWriteTokens.toString(),
                     "cacheWriteTokens30m" to record.cacheWriteTokens30m.toString(),
-                    "cacheWriteTokens12h" to record.cacheWriteTokens12h.toString()
+                    "cacheWriteTokens12h" to record.cacheWriteTokens12h.toString(),
+                    "estimatedCostUsd" to (record.estimatedCostUsd?.toString() ?: "unknown"),
+                    "pricingVersion" to record.pricingVersion
                 )
                 memory.append(
                     R52Event(
