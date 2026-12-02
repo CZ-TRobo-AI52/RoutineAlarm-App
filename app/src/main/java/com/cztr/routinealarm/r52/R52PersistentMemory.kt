@@ -9,6 +9,7 @@ class AndroidR52Memory(
     context: Context,
     private val preferencesName: String = "r52_cognitive_memory_v1"
 ) : R52Memory {
+    private val usageLock = Any()
     private val preferences = context.applicationContext.getSharedPreferences(
         preferencesName,
         Context.MODE_PRIVATE
@@ -50,9 +51,38 @@ class AndroidR52Memory(
     override fun experiences(limit: Int): List<R52Experience> =
         readArray("experiences").toExperienceList().takeLast(limit.coerceAtLeast(0))
 
+    override fun appendModelUsage(record: R52ModelUsageRecord) = synchronized(usageLock) {
+        val records = readArray("model_usage_records")
+        records.put(
+            JSONObject()
+                .put("requestId", record.requestId)
+                .put("timestamp", record.timestamp.toString())
+                .put("outcome", record.outcome)
+                .put("latencyMs", record.latencyMs)
+                .put("inputTokens", record.inputTokens)
+                .put("outputTokens", record.outputTokens)
+                .put("cachedInputTokens", record.cachedInputTokens)
+                .put("cacheWriteTokens", record.cacheWriteTokens)
+                .put("cacheWriteTokens30m", record.cacheWriteTokens30m)
+                .put("cacheWriteTokens12h", record.cacheWriteTokens12h)
+                .put("estimatedCostUsd", record.estimatedCostUsd ?: JSONObject.NULL)
+                .put("pricingVersion", record.pricingVersion)
+        )
+        val retained = JSONArray()
+        val first = (records.length() - MAX_MODEL_USAGE_RECORDS).coerceAtLeast(0)
+        for (index in first until records.length()) retained.put(records.getJSONObject(index))
+        writeArray("model_usage_records", retained)
+    }
+
+    override fun modelUsageRecords(limit: Int): List<R52ModelUsageRecord> = synchronized(usageLock) {
+        readArray("model_usage_records").toModelUsageList().takeLast(limit.coerceAtLeast(0))
+    }
+
     fun clear() {
         preferences.edit().clear().apply()
     }
+
+    private companion object { const val MAX_MODEL_USAGE_RECORDS = 500 }
 
     private fun readArray(key: String): JSONArray =
         runCatching { JSONArray(preferences.getString(key, "[]") ?: "[]") }
@@ -76,6 +106,27 @@ class AndroidR52Memory(
                     payload = payload,
                     causalParentId = json.optString("causalParentId").ifBlank { null },
                     confidence = json.optDouble("confidence", 0.0)
+                )
+            }.getOrNull()
+        }
+
+    private fun JSONArray.toModelUsageList(): List<R52ModelUsageRecord> =
+        (0 until length()).mapNotNull { index ->
+            runCatching {
+                val json = getJSONObject(index)
+                R52ModelUsageRecord(
+                    requestId = json.getString("requestId"),
+                    timestamp = Instant.parse(json.getString("timestamp")),
+                    outcome = json.getString("outcome"),
+                    latencyMs = json.getLong("latencyMs"),
+                    inputTokens = json.optInt("inputTokens", 0),
+                    outputTokens = json.optInt("outputTokens", 0),
+                    cachedInputTokens = json.optInt("cachedInputTokens", 0),
+                    cacheWriteTokens = json.optInt("cacheWriteTokens", 0),
+                    cacheWriteTokens30m = json.optInt("cacheWriteTokens30m", 0),
+                    cacheWriteTokens12h = json.optInt("cacheWriteTokens12h", 0),
+                    estimatedCostUsd = if (json.isNull("estimatedCostUsd")) null else json.optDouble("estimatedCostUsd"),
+                    pricingVersion = json.optString("pricingVersion", "unknown")
                 )
             }.getOrNull()
         }
