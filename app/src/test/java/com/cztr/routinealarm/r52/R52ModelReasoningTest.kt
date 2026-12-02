@@ -15,7 +15,7 @@ class R52ModelReasoningTest {
     @Test
     fun usageTrackerSeparatesCacheReadsAndWrites() {
         val records = mutableListOf<R52ModelUsageRecord>()
-        val tracker = R52ModelUsageTracker { records += it }
+        val tracker = R52ModelUsageTracker(modelId = "gpt-6.2-sol") { records += it }
         tracker.recordUsage(
             JSONObject(
                 """{
@@ -43,6 +43,8 @@ class R52ModelReasoningTest {
         assertEquals(100, snapshot.cacheWriteTokens12h)
         assertEquals(1.0 / 3.0, snapshot.cacheHitRate, 0.000001)
         assertEquals(23L, snapshot.totalLatencyMs)
+        assertEquals(0.00246, snapshot.estimatedCostUsd!!, 0.000000001)
+        assertEquals(0.00246, records.single().estimatedCostUsd!!, 0.000000001)
         assertEquals("RESPONSE_RECEIVED", records.single().outcome)
         assertEquals(1200, records.single().inputTokens)
     }
