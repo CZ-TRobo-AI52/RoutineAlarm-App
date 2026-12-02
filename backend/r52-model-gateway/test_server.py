@@ -104,5 +104,67 @@ class GatewaySelfTestTests(unittest.TestCase):
         self.assertEqual(request.headers["Authorization"], "Bearer " + os.environ["OPENAI_API_KEY"])
 
 
+
+class ResponseRequestPolicyTests(unittest.TestCase):
+    def valid_request(self):
+        return {
+            "model": "gpt-6.2-sol",
+            "input": [
+                {"role": "developer", "content": "Stable R52 policy."},
+                {"role": "user", "content": "{\"task\":\"audit\"}"},
+            ],
+            "reasoning": {"effort": "medium"},
+            "max_output_tokens": 1800,
+            "store": False,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "r52_plan",
+                    "strict": True,
+                    "schema": {"type": "object"},
+                }
+            },
+        }
+
+    def test_accepts_current_developer_then_user_contract(self):
+        self.assertIsNone(server.validate_response_request(self.valid_request()))
+
+    def test_accepts_legacy_string_input_for_installed_clients(self):
+        body = self.valid_request()
+        body["input"] = "{\"task\":\"legacy\"}"
+        body["instructions"] = "Legacy stable instructions."
+        self.assertIsNone(server.validate_response_request(body))
+
+    def test_rejects_unknown_fields(self):
+        body = self.valid_request()
+        body["prompt_cache_key"] = "unexpected-unreviewed-key"
+        self.assertEqual(server.validate_response_request(body), (400, "unknown_request_field"))
+
+    def test_rejects_provider_tools(self):
+        body = self.valid_request()
+        body["tools"] = [{"type": "function"}]
+        self.assertEqual(server.validate_response_request(body), (400, "unknown_request_field"))
+
+    def test_rejects_system_role(self):
+        body = self.valid_request()
+        body["input"][0]["role"] = "system"
+        self.assertEqual(server.validate_response_request(body), (400, "input_role_invalid"))
+
+    def test_rejects_boolean_output_budget(self):
+        body = self.valid_request()
+        body["max_output_tokens"] = True
+        self.assertEqual(server.validate_response_request(body), (400, "output_budget_invalid"))
+
+    def test_rejects_non_strict_output_schema(self):
+        body = self.valid_request()
+        body["text"]["format"]["strict"] = False
+        self.assertEqual(server.validate_response_request(body), (400, "output_format_invalid"))
+
+    def test_rejects_persistent_storage(self):
+        body = self.valid_request()
+        body["store"] = True
+        self.assertEqual(server.validate_response_request(body), (400, "request_policy_violation"))
+
+
 if __name__ == "__main__":
     unittest.main()
