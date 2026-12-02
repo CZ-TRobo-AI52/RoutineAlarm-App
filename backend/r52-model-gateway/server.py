@@ -88,7 +88,8 @@ def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
         for item in input_value:
             if not isinstance(item, dict) or set(item) != {"role", "content"}:
                 return 400, "input_item_invalid"
-            if item.get("role") not in {"developer", "user"}:
+            role = item.get("role")
+            if not isinstance(role, str) or role not in {"developer", "user"}:
                 return 400, "input_role_invalid"
             if not isinstance(item.get("content"), str) or not item["content"].strip():
                 return 400, "input_content_invalid"
@@ -107,7 +108,8 @@ def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
     reasoning = body.get("reasoning")
     if not isinstance(reasoning, dict) or set(reasoning) != {"effort"}:
         return 400, "reasoning_invalid"
-    if reasoning.get("effort") not in {"low", "medium", "high", "xhigh"}:
+    effort = reasoning.get("effort")
+    if not isinstance(effort, str) or effort not in {"low", "medium", "high", "xhigh"}:
         return 400, "reasoning_effort_invalid"
 
     text_config = body.get("text")
