@@ -29,6 +29,7 @@ data class R52RuntimeCycleReport(
     val cacheWriteTokens12h: Int,
     val failedModelCalls: Int,
     val totalModelLatencyMs: Long,
+    val usagePersistenceFailures: Int,
     val verification: String
 ) {
     val cacheHitRate: Double
@@ -93,6 +94,7 @@ class R52Runtime private constructor(
             cacheWriteTokens12h = usageAfter.cacheWriteTokens12h - usageBefore.cacheWriteTokens12h,
             failedModelCalls = usageAfter.failedCalls - usageBefore.failedCalls,
             totalModelLatencyMs = usageAfter.totalLatencyMs - usageBefore.totalLatencyMs,
+            usagePersistenceFailures = usageAfter.persistenceFailures - usageBefore.persistenceFailures,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
@@ -129,7 +131,30 @@ class R52Runtime private constructor(
                 )
             )
             val memory = AndroidR52Memory(context)
-            val usageTracker = R52ModelUsageTracker()
+            val usageTracker = R52ModelUsageTracker { record ->
+                val payload = mapOf(
+                    "requestId" to record.requestId,
+                    "modelId" to settings.modelId,
+                    "promptVersion" to OpenAiResponsesReasoningAdapter.PROMPT_VERSION,
+                    "outcome" to record.outcome,
+                    "latencyMs" to record.latencyMs.toString(),
+                    "inputTokens" to record.inputTokens.toString(),
+                    "outputTokens" to record.outputTokens.toString(),
+                    "cachedInputTokens" to record.cachedInputTokens.toString(),
+                    "cacheWriteTokens" to record.cacheWriteTokens.toString(),
+                    "cacheWriteTokens30m" to record.cacheWriteTokens30m.toString(),
+                    "cacheWriteTokens12h" to record.cacheWriteTokens12h.toString()
+                )
+                memory.append(
+                    R52Event(
+                        timestamp = record.timestamp,
+                        type = if (record.outcome == "RESPONSE_RECEIVED") R52EventType.MODEL_USAGE_RECORDED
+                            else R52EventType.MODEL_CALL_FAILED,
+                        summary = "R52 model request telemetry: " + record.outcome,
+                        payload = payload
+                    )
+                )
+            }
             val core = R52CognitiveCore(
                 memory = memory,
                 reasoning = OpenAiResponsesReasoningAdapter(
