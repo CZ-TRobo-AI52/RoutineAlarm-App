@@ -110,9 +110,17 @@ class ResponseRequestPolicyTests(unittest.TestCase):
         return {
             "model": "gpt-6.2-sol",
             "input": [
-                {"role": "developer", "content": "Stable R52 policy."},
+                {
+                    "role": "developer",
+                    "content": [{
+                        "type": "input_text",
+                        "text": "Stable R52 policy.",
+                        "prompt_cache_breakpoint": {"mode": "explicit"},
+                    }],
+                },
                 {"role": "user", "content": "{\"task\":\"audit\"}"},
             ],
+            "prompt_cache_options": {"mode": "explicit"},
             "reasoning": {"effort": "medium"},
             "max_output_tokens": 1800,
             "store": False,
@@ -126,14 +134,30 @@ class ResponseRequestPolicyTests(unittest.TestCase):
             },
         }
 
-    def test_accepts_current_developer_then_user_contract(self):
+    def test_accepts_explicit_stable_prefix_breakpoint(self):
         self.assertIsNone(server.validate_response_request(self.valid_request()))
 
     def test_accepts_legacy_string_input_for_installed_clients(self):
         body = self.valid_request()
         body["input"] = "{\"task\":\"legacy\"}"
+        body.pop("prompt_cache_options")
         body["instructions"] = "Legacy stable instructions."
         self.assertIsNone(server.validate_response_request(body))
+
+    def test_rejects_cache_options_without_explicit_breakpoint(self):
+        body = self.valid_request()
+        body["input"][0]["content"][0].pop("prompt_cache_breakpoint")
+        self.assertEqual(server.validate_response_request(body), (400, "developer_content_invalid"))
+
+    def test_rejects_extended_cache_ttl_until_cost_policy_is_reviewed(self):
+        body = self.valid_request()
+        body["prompt_cache_options"] = {"mode": "explicit", "ttl": "12h"}
+        self.assertEqual(server.validate_response_request(body), (400, "cache_options_invalid"))
+
+    def test_rejects_explicit_breakpoint_without_explicit_mode(self):
+        body = self.valid_request()
+        body["prompt_cache_options"] = {"mode": "implicit"}
+        self.assertEqual(server.validate_response_request(body), (400, "cache_options_invalid"))
 
     def test_rejects_unknown_fields(self):
         body = self.valid_request()
