@@ -71,7 +71,7 @@ class AndroidR52Memory(
         val retained = JSONArray()
         val first = (records.length() - MAX_MODEL_USAGE_RECORDS).coerceAtLeast(0)
         for (index in first until records.length()) retained.put(records.getJSONObject(index))
-        writeArray("model_usage_records", retained)
+        check(writeArrayBlocking("model_usage_records", retained)) { "Model usage persistence failed." }
     }
 
     override fun modelUsageRecords(limit: Int): List<R52ModelUsageRecord> = synchronized(usageLock) {
@@ -91,6 +91,10 @@ class AndroidR52Memory(
     private fun writeArray(key: String, value: JSONArray) {
         preferences.edit().putString(key, value.toString()).apply()
     }
+
+    /** Model usage is telemetry for billing/reproducibility; confirm the disk write before returning. */
+    private fun writeArrayBlocking(key: String, value: JSONArray): Boolean =
+        preferences.edit().putString(key, value.toString()).commit()
 
     private fun JSONArray.toEventList(): List<R52Event> =
         (0 until length()).mapNotNull { index ->
