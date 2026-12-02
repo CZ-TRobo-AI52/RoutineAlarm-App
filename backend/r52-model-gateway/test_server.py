@@ -150,6 +150,16 @@ class ResponseRequestPolicyTests(unittest.TestCase):
         body["input"][0]["role"] = "system"
         self.assertEqual(server.validate_response_request(body), (400, "input_role_invalid"))
 
+    def test_rejects_non_string_role_without_crashing(self):
+        body = self.valid_request()
+        body["input"][0]["role"] = ["developer"]
+        self.assertEqual(server.validate_response_request(body), (400, "input_role_invalid"))
+
+    def test_rejects_non_string_reasoning_effort_without_crashing(self):
+        body = self.valid_request()
+        body["reasoning"]["effort"] = ["medium"]
+        self.assertEqual(server.validate_response_request(body), (400, "reasoning_effort_invalid"))
+
     def test_rejects_boolean_output_budget(self):
         body = self.valid_request()
         body["max_output_tokens"] = True
