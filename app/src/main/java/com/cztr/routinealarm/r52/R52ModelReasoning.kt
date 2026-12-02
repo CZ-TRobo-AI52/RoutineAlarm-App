@@ -2,6 +2,8 @@ package com.cztr.routinealarm.r52
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.util.UUID
 
 fun interface R52ModelCredentialProvider { fun token(): String }
 fun interface R52ResponsesTransport { fun createResponse(request: JSONObject): JSONObject }
@@ -15,13 +17,29 @@ data class R52ModelUsageSnapshot(
     val cacheWriteTokens30m: Int,
     val cacheWriteTokens12h: Int,
     val failedCalls: Int,
-    val totalLatencyMs: Long
+    val totalLatencyMs: Long,
+    val persistenceFailures: Int
 ) {
     val cacheHitRate: Double
         get() = if (inputTokens == 0) 0.0 else cachedInputTokens.toDouble() / inputTokens.toDouble()
 }
 
-class R52ModelUsageTracker {
+data class R52ModelUsageRecord(
+    val requestId: String = UUID.randomUUID().toString(),
+    val timestamp: Instant = Instant.now(),
+    val outcome: String,
+    val latencyMs: Long,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val cachedInputTokens: Int = 0,
+    val cacheWriteTokens: Int = 0,
+    val cacheWriteTokens30m: Int = 0,
+    val cacheWriteTokens12h: Int = 0
+)
+
+class R52ModelUsageTracker(
+    private val onRecord: (R52ModelUsageRecord) -> Unit = {}
+) {
     private val lock = Any()
     private var calls = 0
     private var inputTokens = 0
@@ -32,34 +50,66 @@ class R52ModelUsageTracker {
     private var cacheWriteTokens12h = 0
     private var failedCalls = 0
     private var totalLatencyMs = 0L
+    private var persistenceFailures = 0
 
-    /** Records one received Responses API usage object. Missing usage is still a received call. */
-    fun recordUsage(usage: JSONObject?, latencyMs: Long = 0L) = synchronized(lock) {
-        calls += 1
-        totalLatencyMs += latencyMs.coerceAtLeast(0L)
-        inputTokens += (usage?.optInt("input_tokens", 0) ?: 0).coerceAtLeast(0)
-        outputTokens += (usage?.optInt("output_tokens", 0) ?: 0).coerceAtLeast(0)
-        val details = usage?.optJSONObject("input_tokens_details")
-        cachedInputTokens += (details?.optInt("cached_tokens", 0) ?: 0).coerceAtLeast(0)
-        val writes = (details?.optInt("cache_write_tokens", 0) ?: 0).coerceAtLeast(0)
-        val ttl = details?.optJSONObject("cache_write_tokens_details")
-        val write30m = (ttl?.optInt("ttl_30m_tokens", 0) ?: 0).coerceAtLeast(0)
-        val write12h = (ttl?.optInt("ttl_12h_tokens", 0) ?: 0).coerceAtLeast(0)
-        cacheWriteTokens += if (writes > 0) writes else write30m + write12h
-        cacheWriteTokens30m += write30m
-        cacheWriteTokens12h += write12h
+    /** Records provider usage immediately, before response parsing can fail. */
+    fun recordUsage(usage: JSONObject?, latencyMs: Long = 0L): String {
+        val safeLatency = latencyMs.coerceAtLeast(0L)
+        val record = synchronized(lock) {
+            calls += 1
+            totalLatencyMs += safeLatency
+            val input = (usage?.optInt("input_tokens", 0) ?: 0).coerceAtLeast(0)
+            val output = (usage?.optInt("output_tokens", 0) ?: 0).coerceAtLeast(0)
+            val details = usage?.optJSONObject("input_tokens_details")
+            val cached = (details?.optInt("cached_tokens", 0) ?: 0).coerceAtLeast(0)
+            val writes = (details?.optInt("cache_write_tokens", 0) ?: 0).coerceAtLeast(0)
+            val ttl = details?.optJSONObject("cache_write_tokens_details")
+            val write30m = (ttl?.optInt("ttl_30m_tokens", 0) ?: 0).coerceAtLeast(0)
+            val write12h = (ttl?.optInt("ttl_12h_tokens", 0) ?: 0).coerceAtLeast(0)
+            inputTokens += input
+            outputTokens += output
+            cachedInputTokens += cached
+            cacheWriteTokens += if (writes > 0) writes else write30m + write12h
+            cacheWriteTokens30m += write30m
+            cacheWriteTokens12h += write12h
+            R52ModelUsageRecord(
+                outcome = "RESPONSE_RECEIVED",
+                latencyMs = safeLatency,
+                inputTokens = input,
+                outputTokens = output,
+                cachedInputTokens = cached,
+                cacheWriteTokens = if (writes > 0) writes else write30m + write12h,
+                cacheWriteTokens30m = write30m,
+                cacheWriteTokens12h = write12h
+            )
+        }
+        persist(record)
+        return record.requestId
     }
 
-    /** Counts an attempted call that failed before a usage object was received. */
-    fun recordFailure(latencyMs: Long = 0L) = synchronized(lock) {
-        calls += 1
-        failedCalls += 1
-        totalLatencyMs += latencyMs.coerceAtLeast(0L)
+    /** Records a transport attempt that failed before a provider response arrived. */
+    fun recordFailure(latencyMs: Long = 0L): String {
+        val safeLatency = latencyMs.coerceAtLeast(0L)
+        val record = synchronized(lock) {
+            calls += 1
+            failedCalls += 1
+            totalLatencyMs += safeLatency
+            R52ModelUsageRecord(outcome = "TRANSPORT_FAILED", latencyMs = safeLatency)
+        }
+        persist(record)
+        return record.requestId
     }
 
-    /** Counts a response that arrived but could not be converted into a valid plan. */
-    fun recordProcessingFailure() = synchronized(lock) {
-        failedCalls += 1
+    /** Marks a received response whose status or structured plan could not be accepted. */
+    fun recordProcessingFailure(requestId: String?) {
+        synchronized(lock) { failedCalls += 1 }
+        persist(
+            R52ModelUsageRecord(
+                requestId = requestId ?: UUID.randomUUID().toString(),
+                outcome = "PLAN_REJECTED",
+                latencyMs = 0L
+            )
+        )
     }
 
     fun snapshot(): R52ModelUsageSnapshot = synchronized(lock) {
@@ -72,8 +122,15 @@ class R52ModelUsageTracker {
             cacheWriteTokens30m = cacheWriteTokens30m,
             cacheWriteTokens12h = cacheWriteTokens12h,
             failedCalls = failedCalls,
-            totalLatencyMs = totalLatencyMs
+            totalLatencyMs = totalLatencyMs,
+            persistenceFailures = persistenceFailures
         )
+    }
+
+    private fun persist(record: R52ModelUsageRecord) {
+        runCatching { onRecord(record) }.onFailure {
+            synchronized(lock) { persistenceFailures += 1 }
+        }
     }
 }
 
@@ -178,7 +235,7 @@ Return only the requested structured plan. Do not provide hidden chain-of-though
             throw error
         }
         // Capture provider usage and latency before status checks or output parsing can fail.
-        usageTracker?.recordUsage(
+        val usageRecordId = usageTracker?.recordUsage(
             response.optJSONObject("usage"),
             elapsedMs(requestStartedNanos)
         )
@@ -220,7 +277,7 @@ Return only the requested structured plan. Do not provide hidden chain-of-though
                 outputTokens = outputTokens
             )
         } catch (error: Exception) {
-            usageTracker?.recordProcessingFailure()
+            usageTracker?.recordProcessingFailure(usageRecordId)
             throw error
         }
     }
