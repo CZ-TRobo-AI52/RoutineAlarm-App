@@ -135,30 +135,7 @@ class R52Runtime private constructor(
             )
             val memory = AndroidR52Memory(context)
             val usageTracker = R52ModelUsageTracker(modelId = settings.modelId) { record ->
-                val payload = mapOf(
-                    "requestId" to record.requestId,
-                    "modelId" to settings.modelId,
-                    "promptVersion" to OpenAiResponsesReasoningAdapter.PROMPT_VERSION,
-                    "outcome" to record.outcome,
-                    "latencyMs" to record.latencyMs.toString(),
-                    "inputTokens" to record.inputTokens.toString(),
-                    "outputTokens" to record.outputTokens.toString(),
-                    "cachedInputTokens" to record.cachedInputTokens.toString(),
-                    "cacheWriteTokens" to record.cacheWriteTokens.toString(),
-                    "cacheWriteTokens30m" to record.cacheWriteTokens30m.toString(),
-                    "cacheWriteTokens12h" to record.cacheWriteTokens12h.toString(),
-                    "estimatedCostUsd" to (record.estimatedCostUsd?.toString() ?: "unknown"),
-                    "pricingVersion" to record.pricingVersion
-                )
-                memory.append(
-                    R52Event(
-                        timestamp = record.timestamp,
-                        type = if (record.outcome == "RESPONSE_RECEIVED") R52EventType.MODEL_USAGE_RECORDED
-                            else R52EventType.MODEL_CALL_FAILED,
-                        summary = "R52 model request telemetry: " + record.outcome,
-                        payload = payload
-                    )
-                )
+                memory.appendModelUsage(record)
             }
             val core = R52CognitiveCore(
                 memory = memory,
