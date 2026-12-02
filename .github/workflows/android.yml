@@ -11,6 +11,11 @@ on:
     branches:
       - main
       - feature/routinealarm-v0.2
+      - 'r52/**'
+
+concurrency:
+  group: routinealarm-android-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
   workflow_dispatch:
 
 permissions:
