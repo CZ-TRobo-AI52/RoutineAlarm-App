@@ -14,7 +14,8 @@ data class R52ModelUsageSnapshot(
     val cacheWriteTokens: Int,
     val cacheWriteTokens30m: Int,
     val cacheWriteTokens12h: Int,
-    val failedCalls: Int
+    val failedCalls: Int,
+    val totalLatencyMs: Long
 ) {
     val cacheHitRate: Double
         get() = if (inputTokens == 0) 0.0 else cachedInputTokens.toDouble() / inputTokens.toDouble()
@@ -30,10 +31,12 @@ class R52ModelUsageTracker {
     private var cacheWriteTokens30m = 0
     private var cacheWriteTokens12h = 0
     private var failedCalls = 0
+    private var totalLatencyMs = 0L
 
     /** Records one received Responses API usage object. Missing usage is still a received call. */
-    fun recordUsage(usage: JSONObject?) = synchronized(lock) {
+    fun recordUsage(usage: JSONObject?, latencyMs: Long = 0L) = synchronized(lock) {
         calls += 1
+        totalLatencyMs += latencyMs.coerceAtLeast(0L)
         inputTokens += (usage?.optInt("input_tokens", 0) ?: 0).coerceAtLeast(0)
         outputTokens += (usage?.optInt("output_tokens", 0) ?: 0).coerceAtLeast(0)
         val details = usage?.optJSONObject("input_tokens_details")
@@ -48,9 +51,10 @@ class R52ModelUsageTracker {
     }
 
     /** Counts an attempted call that failed before a usage object was received. */
-    fun recordFailure() = synchronized(lock) {
+    fun recordFailure(latencyMs: Long = 0L) = synchronized(lock) {
         calls += 1
         failedCalls += 1
+        totalLatencyMs += latencyMs.coerceAtLeast(0L)
     }
 
     /** Counts a response that arrived but could not be converted into a valid plan. */
@@ -67,7 +71,8 @@ class R52ModelUsageTracker {
             cacheWriteTokens = cacheWriteTokens,
             cacheWriteTokens30m = cacheWriteTokens30m,
             cacheWriteTokens12h = cacheWriteTokens12h,
-            failedCalls = failedCalls
+            failedCalls = failedCalls,
+            totalLatencyMs = totalLatencyMs
         )
     }
 }
@@ -160,14 +165,18 @@ Return only the requested structured plan. Do not provide hidden chain-of-though
                 .put("strict", true)
                 .put("schema", schema)))
 
+        val requestStartedNanos = System.nanoTime()
         val response = try {
             transport.createResponse(request)
         } catch (error: Exception) {
-            usageTracker?.recordFailure()
+            usageTracker?.recordFailure(elapsedMs(requestStartedNanos))
             throw error
         }
-        // Capture provider usage before status checks or output parsing can fail.
-        usageTracker?.recordUsage(response.optJSONObject("usage"))
+        // Capture provider usage and latency before status checks or output parsing can fail.
+        usageTracker?.recordUsage(
+            response.optJSONObject("usage"),
+            elapsedMs(requestStartedNanos)
+        )
 
         try {
             check(response.optString("status") == "completed") {
@@ -210,6 +219,9 @@ Return only the requested structured plan. Do not provide hidden chain-of-though
             throw error
         }
     }
+
+    private fun elapsedMs(startedNanos: Long): Long =
+        ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0L)
 
     private fun extractText(response: JSONObject): String {
         val output = response.optJSONArray("output") ?: error("No model output.")
