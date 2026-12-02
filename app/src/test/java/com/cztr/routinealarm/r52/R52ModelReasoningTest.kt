@@ -23,8 +23,8 @@ class R52ModelReasoningTest {
                       "ttl_12h_tokens": 100
                     }
                   }
-                }"""
-            )
+                }""",
+            latencyMs = 23L
         )
 
         val snapshot = tracker.snapshot()
@@ -36,18 +36,20 @@ class R52ModelReasoningTest {
         assertEquals(200, snapshot.cacheWriteTokens30m)
         assertEquals(100, snapshot.cacheWriteTokens12h)
         assertEquals(1.0 / 3.0, snapshot.cacheHitRate, 0.000001)
+        assertEquals(23L, snapshot.totalLatencyMs)
     }
 
     @Test
     fun usageTrackerHandlesMissingUsageAndTransportFailures() {
         val tracker = R52ModelUsageTracker()
         tracker.recordUsage(null)
-        tracker.recordFailure()
+        tracker.recordFailure(latencyMs = 7L)
 
         val snapshot = tracker.snapshot()
         assertEquals(2, snapshot.calls)
         assertEquals(1, snapshot.failedCalls)
         assertEquals(0, snapshot.inputTokens)
+        assertEquals(7L, snapshot.totalLatencyMs)
     }
 
     @Test
