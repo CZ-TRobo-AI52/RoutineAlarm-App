@@ -22,6 +22,11 @@ data class R52RuntimeCycleReport(
     val modelCalls: Int,
     val inputTokens: Int,
     val outputTokens: Int,
+    val cachedInputTokens: Int,
+    val cacheWriteTokens: Int,
+    val cacheWriteTokens30m: Int,
+    val cacheWriteTokens12h: Int,
+    val failedModelCalls: Int,
     val verification: String
 )
 
@@ -76,6 +81,11 @@ class R52Runtime private constructor(
             modelCalls = usageAfter.calls - usageBefore.calls,
             inputTokens = usageAfter.inputTokens - usageBefore.inputTokens,
             outputTokens = usageAfter.outputTokens - usageBefore.outputTokens,
+            cachedInputTokens = usageAfter.cachedInputTokens - usageBefore.cachedInputTokens,
+            cacheWriteTokens = usageAfter.cacheWriteTokens - usageBefore.cacheWriteTokens,
+            cacheWriteTokens30m = usageAfter.cacheWriteTokens30m - usageBefore.cacheWriteTokens30m,
+            cacheWriteTokens12h = usageAfter.cacheWriteTokens12h - usageBefore.cacheWriteTokens12h,
+            failedModelCalls = usageAfter.failedCalls - usageBefore.failedCalls,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
