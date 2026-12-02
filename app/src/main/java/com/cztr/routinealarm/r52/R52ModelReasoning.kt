@@ -78,7 +78,8 @@ class R52ModelUsageTracker(
             cacheWriteTokens += if (writes > 0) writes else write30m + write12h
             cacheWriteTokens30m += write30m
             cacheWriteTokens12h += write12h
-            val cost = estimateCostUsd(input, output, cached, writes, write30m, write12h, ttl != null)
+            val cost = if (usage == null || details == null) null else
+                estimateCostUsd(input, output, cached, writes, write30m, write12h, ttl != null)
             if (cost == null) costKnown = false else estimatedCostUsd += cost
             R52ModelUsageRecord(
                 outcome = "RESPONSE_RECEIVED",
