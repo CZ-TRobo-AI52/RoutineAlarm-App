@@ -9,6 +9,7 @@ import java.time.Instant
 data class R52RuntimeCycleReport(
     val goalId: String,
     val modelId: String,
+    val promptVersion: String,
     val startedAt: Instant,
     val elapsedMs: Long,
     val completed: Boolean,
@@ -27,8 +28,12 @@ data class R52RuntimeCycleReport(
     val cacheWriteTokens30m: Int,
     val cacheWriteTokens12h: Int,
     val failedModelCalls: Int,
+    val totalModelLatencyMs: Long,
     val verification: String
-)
+) {
+    val cacheHitRate: Double
+        get() = if (inputTokens == 0) 0.0 else cachedInputTokens.toDouble() / inputTokens.toDouble()
+}
 
 /** Real app composition root: persistent memory + remote reasoning + allowlisted local tools. */
 class R52Runtime private constructor(
@@ -67,6 +72,7 @@ class R52Runtime private constructor(
         return R52RuntimeCycleReport(
             goalId = lastGoalId,
             modelId = modelId,
+            promptVersion = OpenAiResponsesReasoningAdapter.PROMPT_VERSION,
             startedAt = start,
             elapsedMs = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0),
             completed = completed,
@@ -86,6 +92,7 @@ class R52Runtime private constructor(
             cacheWriteTokens30m = usageAfter.cacheWriteTokens30m - usageBefore.cacheWriteTokens30m,
             cacheWriteTokens12h = usageAfter.cacheWriteTokens12h - usageBefore.cacheWriteTokens12h,
             failedModelCalls = usageAfter.failedCalls - usageBefore.failedCalls,
+            totalModelLatencyMs = usageAfter.totalLatencyMs - usageBefore.totalLatencyMs,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
