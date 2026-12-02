@@ -89,7 +89,18 @@ class GatewaySelfTestTests(unittest.TestCase):
         upstream.assert_not_called()
 
     def test_self_test_makes_one_nonstored_model_request(self):
-        fake = _FakeResponse({"output_text": "R52_GATEWAY_OK"})
+        fake = _FakeResponse({
+            "output_text": "R52_GATEWAY_OK",
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "input_tokens_details": {
+                    "cached_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 0, "ttl_12h_tokens": 0},
+                },
+            },
+        })
         with patch("server.urllib.request.urlopen", return_value=fake) as upstream:
             status, body = _request("POST", "/self-test", {"pairing_code": os.environ["R52_PAIRING_CODE"]})
         result = json.loads(body)
@@ -97,6 +108,10 @@ class GatewaySelfTestTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["category"], "model_response_verified")
         self.assertEqual(upstream.call_count, 1)
+        self.assertEqual(result["usage"]["input_tokens"], 10)
+        self.assertEqual(result["usage"]["output_tokens"], 5)
+        self.assertEqual(result["usage"]["cache_hit_rate"], 0.0)
+        self.assertAlmostEqual(result["usage"]["estimated_cost_usd"], 0.00007)
         request = upstream.call_args.args[0]
         payload = json.loads(request.data)
         self.assertIs(payload["store"], False)
