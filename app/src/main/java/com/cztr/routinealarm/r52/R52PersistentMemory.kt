@@ -1,6 +1,7 @@
 package com.cztr.routinealarm.r52
 
 import android.content.Context
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -71,7 +72,7 @@ class AndroidR52Memory(
         val retained = JSONArray()
         val first = (records.length() - MAX_MODEL_USAGE_RECORDS).coerceAtLeast(0)
         for (index in first until records.length()) retained.put(records.getJSONObject(index))
-        writeArray("model_usage_records", retained)
+        check(writeArrayBlocking("model_usage_records", retained)) { "Model usage persistence failed." }
     }
 
     override fun modelUsageRecords(limit: Int): List<R52ModelUsageRecord> = synchronized(usageLock) {
@@ -92,6 +93,17 @@ class AndroidR52Memory(
         preferences.edit().putString(key, value.toString()).apply()
     }
 
+
+    /** Confirm disk persistence on worker threads without blocking the Android main thread. */
+    private fun writeArrayBlocking(key: String, value: JSONArray): Boolean {
+        val editor = preferences.edit().putString(key, value.toString())
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            editor.apply()
+            true
+        } else {
+            editor.commit()
+        }
+    }
 
     private fun JSONArray.toEventList(): List<R52Event> =
         (0 until length()).mapNotNull { index ->
