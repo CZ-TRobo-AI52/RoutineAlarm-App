@@ -45,15 +45,12 @@ class R52CognitiveCore(
     private var state = R52CognitiveState()
 
     init {
-        val recentEvents = memory.events(100)
-        val cognitiveEvents = recentEvents.filter {
-            it.type != R52EventType.MODEL_USAGE_RECORDED && it.type != R52EventType.MODEL_CALL_FAILED
-        }.takeLast(20)
+        val recentEvents = memory.events(20)
         val restoredLessons = memory.experiences(10).map { "LESSON: " + it.lesson }
         state = state.copy(
-            workingMemory = (cognitiveEvents.map { it.type.name + ": " + it.summary } + restoredLessons).takeLast(20),
+            workingMemory = (recentEvents.map { it.type.name + ": " + it.summary } + restoredLessons).takeLast(20),
             world = R52WorldState(
-                lastObservations = cognitiveEvents
+                lastObservations = recentEvents
                     .filter { it.type == R52EventType.OBSERVATION }
                     .map { it.summary }
                     .takeLast(20)
