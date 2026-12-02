@@ -23,7 +23,7 @@ class R52ModelReasoningTest {
                       "ttl_12h_tokens": 100
                     }
                   }
-                }""",
+                }"""),
             latencyMs = 23L
         )
 
