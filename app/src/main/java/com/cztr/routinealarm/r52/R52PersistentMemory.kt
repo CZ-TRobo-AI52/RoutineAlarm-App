@@ -1,6 +1,7 @@
 package com.cztr.routinealarm.r52
 
 import android.content.Context
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -93,8 +94,17 @@ class AndroidR52Memory(
     }
 
     /** Model usage is telemetry for billing/reproducibility; confirm the disk write before returning. */
-    private fun writeArrayBlocking(key: String, value: JSONArray): Boolean =
-        preferences.edit().putString(key, value.toString()).commit()
+    private fun writeArrayBlocking(key: String, value: JSONArray): Boolean {
+        val editor = preferences.edit().putString(key, value.toString())
+        // Never block Android's main thread on disk I/O. Model requests normally run on workers;
+        // the apply path keeps tests and accidental main-thread callers responsive.
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            editor.apply()
+            true
+        } else {
+            editor.commit()
+        }
+    }
 
     private fun JSONArray.toEventList(): List<R52Event> =
         (0 until length()).mapNotNull { index ->
