@@ -59,6 +59,74 @@ def ready() -> bool:
     return all(configured().values())
 
 
+def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
+    """Validate the narrow Android planner contract before forwarding to OpenAI."""
+    allowed_fields = {
+        "model", "input", "reasoning", "max_output_tokens", "store", "text",
+        "instructions",  # Backward compatibility for already-installed app builds.
+    }
+    if set(body) - allowed_fields:
+        return 400, "unknown_request_field"
+    model = body.get("model")
+    if not isinstance(model, str) or model not in allowed_models():
+        return 403, "model_not_allowed"
+    if body.get("store") is not False:
+        return 400, "request_policy_violation"
+    output_budget = body.get("max_output_tokens")
+    if type(output_budget) is not int or not 1 <= output_budget <= MAX_OUTPUT_TOKENS:
+        return 400, "output_budget_invalid"
+
+    input_value = body.get("input")
+    if isinstance(input_value, str):
+        input_chars = len(input_value)
+        if not input_value.strip():
+            return 400, "input_invalid"
+    elif isinstance(input_value, list):
+        if not 1 <= len(input_value) <= 16:
+            return 400, "input_invalid"
+        input_chars = 0
+        for item in input_value:
+            if not isinstance(item, dict) or set(item) != {"role", "content"}:
+                return 400, "input_item_invalid"
+            if item.get("role") not in {"developer", "user"}:
+                return 400, "input_role_invalid"
+            if not isinstance(item.get("content"), str) or not item["content"].strip():
+                return 400, "input_content_invalid"
+            input_chars += len(item["content"])
+    else:
+        return 400, "input_invalid"
+    if input_chars > MAX_INPUT_CHARS:
+        return 413, "request_too_large"
+
+    legacy_instructions = body.get("instructions")
+    if legacy_instructions is not None and (
+        not isinstance(legacy_instructions, str) or len(legacy_instructions) > 8000
+    ):
+        return 413, "request_too_large"
+
+    reasoning = body.get("reasoning")
+    if not isinstance(reasoning, dict) or set(reasoning) != {"effort"}:
+        return 400, "reasoning_invalid"
+    if reasoning.get("effort") not in {"low", "medium", "high", "xhigh"}:
+        return 400, "reasoning_effort_invalid"
+
+    text_config = body.get("text")
+    if not isinstance(text_config, dict) or set(text_config) != {"format"}:
+        return 400, "text_config_invalid"
+    output_format = text_config.get("format")
+    if not isinstance(output_format, dict):
+        return 400, "output_format_invalid"
+    if (
+        output_format.get("type") != "json_schema"
+        or output_format.get("name") != "r52_plan"
+        or output_format.get("strict") is not True
+        or not isinstance(output_format.get("schema"), dict)
+        or set(output_format) != {"type", "name", "strict", "schema"}
+    ):
+        return 400, "output_format_invalid"
+    return None
+
+
 def rate_allowed(key: str, limit: int) -> bool:
     now = time.monotonic()
     with RATE_LOCK:
@@ -302,18 +370,10 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             self.send_json(400, {"error": "invalid_request"})
             return
-        model = str(body.get("model", ""))
-        if model not in allowed_models():
-            self.send_json(403, {"error": "model_not_allowed"})
-            return
-        if body.get("store") is not False or "tools" in body:
-            self.send_json(400, {"error": "request_policy_violation"})
-            return
-        if int(body.get("max_output_tokens", 0)) not in range(1, MAX_OUTPUT_TOKENS + 1):
-            self.send_json(400, {"error": "output_budget_invalid"})
-            return
-        if len(str(body.get("input", ""))) > MAX_INPUT_CHARS or len(str(body.get("instructions", ""))) > 8000:
-            self.send_json(413, {"error": "request_too_large"})
+        validation_error = validate_response_request(body)
+        if validation_error is not None:
+            status, category = validation_error
+            self.send_json(status, {"error": category})
             return
         upstream = urllib.request.Request(
             "https://api.openai.com/v1/responses",
