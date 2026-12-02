@@ -64,6 +64,7 @@ def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
     allowed_fields = {
         "model", "input", "reasoning", "max_output_tokens", "store", "text",
         "instructions",  # Backward compatibility for already-installed app builds.
+        "prompt_cache_options",
     }
     if set(body) - allowed_fields:
         return 400, "unknown_request_field"
@@ -77,6 +78,7 @@ def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
         return 400, "output_budget_invalid"
 
     input_value = body.get("input")
+    explicit_breakpoint_found = False
     if isinstance(input_value, str):
         input_chars = len(input_value)
         if not input_value.strip():
@@ -91,13 +93,37 @@ def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
             role = item.get("role")
             if not isinstance(role, str) or role not in {"developer", "user"}:
                 return 400, "input_role_invalid"
-            if not isinstance(item.get("content"), str) or not item["content"].strip():
+            message_content = item.get("content")
+            if role == "developer" and isinstance(message_content, list):
+                if len(message_content) != 1 or not isinstance(message_content[0], dict):
+                    return 400, "developer_content_invalid"
+                block = message_content[0]
+                if set(block) != {"type", "text", "prompt_cache_breakpoint"}:
+                    return 400, "developer_content_invalid"
+                if block.get("type") != "input_text" or not isinstance(block.get("text"), str) or not block["text"].strip():
+                    return 400, "developer_content_invalid"
+                breakpoint = block.get("prompt_cache_breakpoint")
+                if not isinstance(breakpoint, dict) or breakpoint != {"mode": "explicit"}:
+                    return 400, "cache_breakpoint_invalid"
+                explicit_breakpoint_found = True
+                input_chars += len(block["text"])
+            elif isinstance(message_content, str) and message_content.strip():
+                input_chars += len(message_content)
+            else:
                 return 400, "input_content_invalid"
-            input_chars += len(item["content"])
     else:
         return 400, "input_invalid"
     if input_chars > MAX_INPUT_CHARS:
         return 413, "request_too_large"
+
+    cache_options = body.get("prompt_cache_options")
+    if cache_options is not None:
+        if not isinstance(cache_options, dict) or cache_options != {"mode": "explicit"}:
+            return 400, "cache_options_invalid"
+        if not explicit_breakpoint_found:
+            return 400, "cache_breakpoint_missing"
+    elif explicit_breakpoint_found:
+        return 400, "cache_options_missing"
 
     legacy_instructions = body.get("instructions")
     if legacy_instructions is not None and (
