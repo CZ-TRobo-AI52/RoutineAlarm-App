@@ -53,6 +53,11 @@ class R52ModelUsageTracker {
         failedCalls += 1
     }
 
+    /** Counts a response that arrived but could not be converted into a valid plan. */
+    fun recordProcessingFailure() = synchronized(lock) {
+        failedCalls += 1
+    }
+
     fun snapshot(): R52ModelUsageSnapshot = synchronized(lock) {
         R52ModelUsageSnapshot(
             calls = calls,
@@ -201,7 +206,7 @@ Return only the requested structured plan. Do not provide hidden chain-of-though
                 outputTokens = outputTokens
             )
         } catch (error: Exception) {
-            usageTracker?.recordFailure()
+            usageTracker?.recordProcessingFailure()
             throw error
         }
     }
