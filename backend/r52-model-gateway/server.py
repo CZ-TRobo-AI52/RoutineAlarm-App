@@ -59,6 +59,159 @@ def ready() -> bool:
     return all(configured().values())
 
 
+def summarize_usage(model: str, usage: Any) -> dict[str, Any] | None:
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("input_tokens_details")
+    if not isinstance(details, dict):
+        return None
+
+    def token_count(value: Any) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+    input_tokens = token_count(usage.get("input_tokens"))
+    output_tokens = token_count(usage.get("output_tokens"))
+    cached_tokens = token_count(details.get("cached_tokens"))
+    cache_write_tokens = token_count(details.get("cache_write_tokens"))
+    ttl = details.get("cache_write_tokens_details")
+    if None in (input_tokens, output_tokens, cached_tokens, cache_write_tokens):
+        return None
+    if not isinstance(ttl, dict):
+        if cache_write_tokens:
+            return None
+        ttl = {}
+    write_30m = token_count(ttl.get("ttl_30m_tokens", 0))
+    write_12h = token_count(ttl.get("ttl_12h_tokens", 0))
+    if write_30m is None or write_12h is None:
+        return None
+    if cached_tokens + cache_write_tokens > input_tokens:
+        return None
+    if write_30m + write_12h != cache_write_tokens:
+        return None
+
+    summary = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cached_input_tokens": cached_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "cache_write_tokens_30m": write_30m,
+        "cache_write_tokens_12h": write_12h,
+        "cache_hit_rate": (cached_tokens / input_tokens) if input_tokens else 0.0,
+    }
+    # Standard GPT-6.2 Sol prices per million tokens, checked 2026-12-02.
+    if model == "gpt-6.2-sol":
+        ordinary = input_tokens - cached_tokens - cache_write_tokens
+        cost = (
+            ordinary * 2.00
+            + cached_tokens * 0.10
+            + write_30m * 2.50
+            + write_12h * 5.00
+            + output_tokens * 10.00
+        ) / 1_000_000
+        summary["estimated_cost_usd"] = cost
+        summary["pricing_version"] = "openai-standard-2026-12-02"
+    else:
+        summary["estimated_cost_usd"] = None
+        summary["pricing_version"] = None
+    return summary
+
+
+def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
+    """Validate the narrow Android planner contract before forwarding to OpenAI."""
+    allowed_fields = {
+        "model", "input", "reasoning", "max_output_tokens", "store", "text",
+        "instructions",  # Backward compatibility for already-installed app builds.
+        "prompt_cache_options",
+    }
+    if set(body) - allowed_fields:
+        return 400, "unknown_request_field"
+    model = body.get("model")
+    if not isinstance(model, str) or model not in allowed_models():
+        return 403, "model_not_allowed"
+    if body.get("store") is not False:
+        return 400, "request_policy_violation"
+    output_budget = body.get("max_output_tokens")
+    if type(output_budget) is not int or not 1 <= output_budget <= MAX_OUTPUT_TOKENS:
+        return 400, "output_budget_invalid"
+
+    input_value = body.get("input")
+    explicit_breakpoint_found = False
+    if isinstance(input_value, str):
+        input_chars = len(input_value)
+        if not input_value.strip():
+            return 400, "input_invalid"
+    elif isinstance(input_value, list):
+        if not 1 <= len(input_value) <= 16:
+            return 400, "input_invalid"
+        input_chars = 0
+        for item in input_value:
+            if not isinstance(item, dict) or set(item) != {"role", "content"}:
+                return 400, "input_item_invalid"
+            role = item.get("role")
+            if not isinstance(role, str) or role not in {"developer", "user"}:
+                return 400, "input_role_invalid"
+            message_content = item.get("content")
+            if role == "developer" and isinstance(message_content, list):
+                if len(message_content) != 1 or not isinstance(message_content[0], dict):
+                    return 400, "developer_content_invalid"
+                block = message_content[0]
+                if set(block) != {"type", "text", "prompt_cache_breakpoint"}:
+                    return 400, "developer_content_invalid"
+                if block.get("type") != "input_text" or not isinstance(block.get("text"), str) or not block["text"].strip():
+                    return 400, "developer_content_invalid"
+                breakpoint = block.get("prompt_cache_breakpoint")
+                if not isinstance(breakpoint, dict) or breakpoint != {"mode": "explicit"}:
+                    return 400, "cache_breakpoint_invalid"
+                explicit_breakpoint_found = True
+                input_chars += len(block["text"])
+            elif isinstance(message_content, str) and message_content.strip():
+                input_chars += len(message_content)
+            else:
+                return 400, "input_content_invalid"
+    else:
+        return 400, "input_invalid"
+    if input_chars > MAX_INPUT_CHARS:
+        return 413, "request_too_large"
+
+    cache_options = body.get("prompt_cache_options")
+    if cache_options is not None:
+        if not isinstance(cache_options, dict) or cache_options != {"mode": "explicit"}:
+            return 400, "cache_options_invalid"
+        if not explicit_breakpoint_found:
+            return 400, "cache_breakpoint_missing"
+    elif explicit_breakpoint_found:
+        return 400, "cache_options_missing"
+
+    legacy_instructions = body.get("instructions")
+    if legacy_instructions is not None and (
+        not isinstance(legacy_instructions, str) or len(legacy_instructions) > 8000
+    ):
+        return 413, "request_too_large"
+
+    reasoning = body.get("reasoning")
+    if not isinstance(reasoning, dict) or set(reasoning) != {"effort"}:
+        return 400, "reasoning_invalid"
+    effort = reasoning.get("effort")
+    if not isinstance(effort, str) or effort not in {"low", "medium", "high", "xhigh"}:
+        return 400, "reasoning_effort_invalid"
+
+    text_config = body.get("text")
+    if not isinstance(text_config, dict) or set(text_config) != {"format"}:
+        return 400, "text_config_invalid"
+    output_format = text_config.get("format")
+    if not isinstance(output_format, dict):
+        return 400, "output_format_invalid"
+    if (
+        output_format.get("type") != "json_schema"
+        or output_format.get("name") != "r52_plan"
+        or output_format.get("strict") is not True
+        or not isinstance(output_format.get("schema"), dict)
+        or set(output_format) != {"type", "name", "strict", "schema"}
+    ):
+        return 400, "output_format_invalid"
+    return None
+
+
 def rate_allowed(key: str, limit: int) -> bool:
     now = time.monotonic()
     with RATE_LOCK:
@@ -245,12 +398,14 @@ class Handler(BaseHTTPRequestHandler):
                                 fragments.append(str(part.get("text", "")))
                     output_text = "".join(fragments)
                 passed = "R52_GATEWAY_OK" in output_text
+                usage_summary = summarize_usage(model, result.get("usage"))
                 self.send_json(200 if passed else 502, {
                     "ok": passed,
                     "category": "model_response_verified" if passed else "unexpected_model_output",
                     "model": model,
                     "latency_ms": elapsed_ms,
                     "response_check": "passed" if passed else "failed",
+                    "usage": usage_summary,
                 })
         except urllib.error.HTTPError as error:
             elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -302,18 +457,10 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             self.send_json(400, {"error": "invalid_request"})
             return
-        model = str(body.get("model", ""))
-        if model not in allowed_models():
-            self.send_json(403, {"error": "model_not_allowed"})
-            return
-        if body.get("store") is not False or "tools" in body:
-            self.send_json(400, {"error": "request_policy_violation"})
-            return
-        if int(body.get("max_output_tokens", 0)) not in range(1, MAX_OUTPUT_TOKENS + 1):
-            self.send_json(400, {"error": "output_budget_invalid"})
-            return
-        if len(str(body.get("input", ""))) > MAX_INPUT_CHARS or len(str(body.get("instructions", ""))) > 8000:
-            self.send_json(413, {"error": "request_too_large"})
+        validation_error = validate_response_request(body)
+        if validation_error is not None:
+            status, category = validation_error
+            self.send_json(status, {"error": category})
             return
         upstream = urllib.request.Request(
             "https://api.openai.com/v1/responses",

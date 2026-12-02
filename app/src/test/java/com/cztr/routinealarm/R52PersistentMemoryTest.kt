@@ -11,6 +11,36 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class R52PersistentMemoryTest {
     @Test
+    fun modelUsageTelemetrySurvivesRestartWithoutStoringPromptContent() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val name = "r52_usage_test_" + System.nanoTime()
+        val first = AndroidR52Memory(context, name)
+        first.appendModelUsage(
+            R52ModelUsageRecord(
+                requestId = "request-test-1",
+                outcome = "RESPONSE_RECEIVED",
+                latencyMs = 42L,
+                inputTokens = 1200,
+                outputTokens = 20,
+                cachedInputTokens = 400,
+                cacheWriteTokens = 800,
+                cacheWriteTokens30m = 800,
+                estimatedCostUsd = 0.00246
+            )
+        )
+
+        val second = AndroidR52Memory(context, name)
+        val record = second.modelUsageRecords().single()
+        assertEquals("request-test-1", record.requestId)
+        assertEquals("RESPONSE_RECEIVED", record.outcome)
+        assertEquals(400, record.cachedInputTokens)
+        assertEquals(800, record.cacheWriteTokens30m)
+        assertEquals(0.00246, record.estimatedCostUsd!!, 0.000000001)
+        assertEquals(0, second.events().size)
+        second.clear()
+    }
+
+    @Test
     fun eventsAndExperiencesSurviveNewMemoryInstance() {
         val context: Context = RuntimeEnvironment.getApplication()
         val name = "r52_test_" + System.nanoTime()

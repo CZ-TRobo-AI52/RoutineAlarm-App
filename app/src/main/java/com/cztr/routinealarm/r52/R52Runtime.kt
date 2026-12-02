@@ -9,6 +9,7 @@ import java.time.Instant
 data class R52RuntimeCycleReport(
     val goalId: String,
     val modelId: String,
+    val promptVersion: String,
     val startedAt: Instant,
     val elapsedMs: Long,
     val completed: Boolean,
@@ -22,8 +23,19 @@ data class R52RuntimeCycleReport(
     val modelCalls: Int,
     val inputTokens: Int,
     val outputTokens: Int,
+    val cachedInputTokens: Int,
+    val cacheWriteTokens: Int,
+    val cacheWriteTokens30m: Int,
+    val cacheWriteTokens12h: Int,
+    val failedModelCalls: Int,
+    val totalModelLatencyMs: Long,
+    val usagePersistenceFailures: Int,
+    val estimatedCostUsd: Double?,
     val verification: String
-)
+) {
+    val cacheHitRate: Double
+        get() = if (inputTokens == 0) 0.0 else cachedInputTokens.toDouble() / inputTokens.toDouble()
+}
 
 /** Real app composition root: persistent memory + remote reasoning + allowlisted local tools. */
 class R52Runtime private constructor(
@@ -62,6 +74,7 @@ class R52Runtime private constructor(
         return R52RuntimeCycleReport(
             goalId = lastGoalId,
             modelId = modelId,
+            promptVersion = OpenAiResponsesReasoningAdapter.PROMPT_VERSION,
             startedAt = start,
             elapsedMs = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0),
             completed = completed,
@@ -76,6 +89,15 @@ class R52Runtime private constructor(
             modelCalls = usageAfter.calls - usageBefore.calls,
             inputTokens = usageAfter.inputTokens - usageBefore.inputTokens,
             outputTokens = usageAfter.outputTokens - usageBefore.outputTokens,
+            cachedInputTokens = usageAfter.cachedInputTokens - usageBefore.cachedInputTokens,
+            cacheWriteTokens = usageAfter.cacheWriteTokens - usageBefore.cacheWriteTokens,
+            cacheWriteTokens30m = usageAfter.cacheWriteTokens30m - usageBefore.cacheWriteTokens30m,
+            cacheWriteTokens12h = usageAfter.cacheWriteTokens12h - usageBefore.cacheWriteTokens12h,
+            failedModelCalls = usageAfter.failedCalls - usageBefore.failedCalls,
+            totalModelLatencyMs = usageAfter.totalLatencyMs - usageBefore.totalLatencyMs,
+            usagePersistenceFailures = usageAfter.persistenceFailures - usageBefore.persistenceFailures,
+            estimatedCostUsd = if (usageBefore.estimatedCostUsd != null && usageAfter.estimatedCostUsd != null)
+                usageAfter.estimatedCostUsd - usageBefore.estimatedCostUsd else null,
             verification = outcomes.firstOrNull() ?: "No tool outcome"
         )
     }
@@ -112,7 +134,9 @@ class R52Runtime private constructor(
                 )
             )
             val memory = AndroidR52Memory(context)
-            val usageTracker = R52ModelUsageTracker()
+            val usageTracker = R52ModelUsageTracker(modelId = settings.modelId) { record ->
+                memory.appendModelUsage(record)
+            }
             val core = R52CognitiveCore(
                 memory = memory,
                 reasoning = OpenAiResponsesReasoningAdapter(

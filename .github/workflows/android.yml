@@ -11,7 +11,12 @@ on:
     branches:
       - main
       - feature/routinealarm-v0.2
+      - 'r52/**'
   workflow_dispatch:
+
+concurrency:
+  group: routinealarm-android-v3-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Repository laden
