@@ -59,6 +59,63 @@ def ready() -> bool:
     return all(configured().values())
 
 
+def summarize_usage(model: str, usage: Any) -> dict[str, Any] | None:
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("input_tokens_details")
+    if not isinstance(details, dict):
+        return None
+
+    def token_count(value: Any) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+    input_tokens = token_count(usage.get("input_tokens"))
+    output_tokens = token_count(usage.get("output_tokens"))
+    cached_tokens = token_count(details.get("cached_tokens"))
+    cache_write_tokens = token_count(details.get("cache_write_tokens"))
+    ttl = details.get("cache_write_tokens_details")
+    if None in (input_tokens, output_tokens, cached_tokens, cache_write_tokens):
+        return None
+    if not isinstance(ttl, dict):
+        if cache_write_tokens:
+            return None
+        ttl = {}
+    write_30m = token_count(ttl.get("ttl_30m_tokens", 0))
+    write_12h = token_count(ttl.get("ttl_12h_tokens", 0))
+    if write_30m is None or write_12h is None:
+        return None
+    if cached_tokens + cache_write_tokens > input_tokens:
+        return None
+    if write_30m + write_12h != cache_write_tokens:
+        return None
+
+    summary = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cached_input_tokens": cached_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "cache_write_tokens_30m": write_30m,
+        "cache_write_tokens_12h": write_12h,
+        "cache_hit_rate": (cached_tokens / input_tokens) if input_tokens else 0.0,
+    }
+    # Standard GPT-6.2 Sol prices per million tokens, checked 2026-12-02.
+    if model == "gpt-6.2-sol":
+        ordinary = input_tokens - cached_tokens - cache_write_tokens
+        cost = (
+            ordinary * 2.00
+            + cached_tokens * 0.10
+            + write_30m * 2.50
+            + write_12h * 5.00
+            + output_tokens * 10.00
+        ) / 1_000_000
+        summary["estimated_cost_usd"] = cost
+        summary["pricing_version"] = "openai-standard-2026-12-02"
+    else:
+        summary["estimated_cost_usd"] = None
+        summary["pricing_version"] = None
+    return summary
+
+
 def validate_response_request(body: dict[str, Any]) -> tuple[int, str] | None:
     """Validate the narrow Android planner contract before forwarding to OpenAI."""
     allowed_fields = {
@@ -341,12 +398,14 @@ class Handler(BaseHTTPRequestHandler):
                                 fragments.append(str(part.get("text", "")))
                     output_text = "".join(fragments)
                 passed = "R52_GATEWAY_OK" in output_text
+                usage_summary = summarize_usage(model, result.get("usage"))
                 self.send_json(200 if passed else 502, {
                     "ok": passed,
                     "category": "model_response_verified" if passed else "unexpected_model_output",
                     "model": model,
                     "latency_ms": elapsed_ms,
                     "response_check": "passed" if passed else "failed",
+                    "usage": usage_summary,
                 })
         except urllib.error.HTTPError as error:
             elapsed_ms = int((time.monotonic() - started) * 1000)
