@@ -1,6 +1,6 @@
 # R52 Prompt & Instruction Evolution — Bootstrap
 
-**Status: IMPLEMENTED (bootstrap + routing benchmark) / TESTED (11 unit tests, CI run 14) / BENCHMARKED (routing coverage only) / NOT VERIFIED AS MODEL-QUALITY IMPROVEMENT**
+**Status: IMPLEMENTED (bootstrap + routing benchmark) / TESTED (11 unit tests, latest CI run 26) / BENCHMARKED (curated routing coverage only) / NOT VERIFIED AS MODEL-QUALITY IMPROVEMENT**
 
 This isolated, dependency-free Python prototype establishes the first vertical slice:
 
@@ -35,15 +35,26 @@ The benchmark reports routing precision/recall, mandatory-only baseline recall, 
 
 ## Validation record
 
-GitHub Actions run **48069408690** passed on commit **404e531efbc8e85f03efba24959be1556713f338**: Python compile check and all **11 unit tests** passed.
+GitHub Actions run **48070200516** (run number 26) passed on head commit **05c990a5fa432ab250ae02d6292e88b3d8dbbdad**. Compile, all **11 unit tests**, benchmark execution, summary publication and artifact upload succeeded.
 
-The CI workflow now also runs the routing benchmark, publishes its JSON in the workflow summary and uploads the report as a build artifact. The next run will provide the first CI-produced benchmark artifact.
+The run produced artifact **r52-routing-benchmark-066102d3a38b29f262c8dccd2380f4fa9f35b303**, SHA-256 **9ecccf9996df738dfc9ad73f7932d62439812424258e73d6cf3d5cb376c422e4**.
+
+### Benchmark result (r52-routing-v1)
+
+| Split | Cases | Routing precision | Routing recall | Mandatory-only recall |
+|---|---:|---:|---:|---:|
+| Direct tags | 8 | 0.7857 | 1.0000 | 0.0000 |
+| Held-out paraphrases | 4 | 0.0000 | 0.0000 | 0.0000 |
+
+For direct-tag cases, the candidate selected 14 specialist modules for 11 expected module labels (11 correct routes, 3 additional routes). Estimated instruction size was 626 whitespace-separated words versus 480 for the mandatory-only baseline (+30.4%). This is a rough text-size proxy, not actual tokenizer usage, latency, compute or billed tokens.
+
+**Interpretation:** exact-tag routing covers the curated direct cases but fails completely on the held-out paraphrases. This is evidence of lexical brittleness, not semantic generalization or improved downstream answer quality.
 
 ## Important boundaries
 
 - The orchestrator uses deterministic exact-tag matching; it is a lexical baseline, not semantic routing.
 - The curated benchmark measures routing-label coverage, not actual answer quality, reasoning ability, or downstream task success.
-- The paraphrase split is a stress test, not a representative natural-language evaluation set.
+- The paraphrase split is a small stress test, not a representative natural-language evaluation set.
 - Instruction word counts are rough cost proxies, not provider token counts, latency or compute measurements.
 - Task relevance labels are manually authored and require independent review.
 - Evaluation values must come from an external, reproducible benchmark. The module does not invent or generate scores.
@@ -54,12 +65,12 @@ The CI workflow now also runs the routing benchmark, publishes its JSON in the w
 
 ## Next validation gates
 
-1. Obtain and inspect the CI benchmark artifact and its held-out paraphrase results.
-2. Expand the benchmark with independently reviewed task families and adversarial cases.
-3. Add matched end-to-end prompt trials with blind scoring by task quality, generalization, cost, latency and reviewer correction effort.
-4. Compare routing and prompt composition against fixed-prompt and no-orchestration baselines under matched conditions.
+1. Have an independent reviewer audit benchmark labels and add new task families and adversarial paraphrases.
+2. Improve routing beyond exact keyword matching; compare semantic, embedding-based, classifier and LLM-assisted routers under identical constraints.
+3. Add matched end-to-end prompt trials with blind scoring for task quality, generalization, cost, latency and reviewer correction effort.
+4. Measure whether any routing quality gain justifies added prompt size and model-call overhead.
 5. Replace the caller-supplied verification Boolean with a verifiable evidence bundle bound to immutable run IDs, inputs, outputs, source commit and independent test reports.
-6. Only then consider semantic routing or automated prompt variant generation.
+6. Only then consider automated prompt variant generation or promotion.
 
 ## Status vocabulary
 
