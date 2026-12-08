@@ -35,7 +35,7 @@ GitHub Actions run **48057479770** passed on commit `3edceb207e4b692be580323434e
 
 ## Next validation gates
 
-1. Run the unit suite in CI and record the exact commit and output.
+1. Keep the dedicated CI gate green for every code change; retain the exact commit and run identifier.
 2. Add a fixed prompt-routing benchmark with held-out task families.
 3. Measure task quality, generalization, token cost, latency and reviewer correction effort.
 4. Compare against a no-orchestration baseline under matched conditions.
