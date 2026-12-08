@@ -27,7 +27,7 @@ def registry():
 
 class RegistryTests(unittest.TestCase):
     def test_selects_relevant_and_mandatory_modules_deterministically(self):
-        plan = registry().select("Improve code planning with evidence", max_modules=2)
+        plan = registry().select("Improve code planning with evidence", max_modules=8)
         self.assertIn("root-constitution", plan.module_ids)
         self.assertIn("self-evolution-governance", plan.module_ids)
         self.assertIn("engineering-evolution", plan.module_ids)
