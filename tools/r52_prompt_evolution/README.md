@@ -13,29 +13,29 @@ This isolated, dependency-free Python prototype establishes the first vertical s
 
 ## Run tests
 
-\`\`\`bash
+~~~bash
 python -m unittest discover -s tools/r52_prompt_evolution -v
-\`\`\`
+~~~
 
 No third-party packages are required.
 
 ## Run routing benchmark
 
-\`\`\`bash
+~~~bash
 python tools/r52_prompt_evolution/benchmark.py
-\`\`\`
+~~~
 
 Optional arguments:
 
-\`\`\`bash
+~~~bash
 python tools/r52_prompt_evolution/benchmark.py --max-modules 8 --output routing-report.json
-\`\`\`
+~~~
 
 The benchmark reports routing precision/recall, mandatory-only baseline recall, selected-module counts and estimated instruction-word costs. The paraphrase split is deliberately separate so lexical brittleness is visible rather than hidden in an aggregate.
 
 ## Validation record
 
-GitHub Actions run **48069408690** passed on commit \`404e531efbc8e85f03efba24959be1556713f338\`: Python compile check and all **11 unit tests** passed.
+GitHub Actions run **48069408690** passed on commit **404e531efbc8e85f03efba24959be1556713f338**: Python compile check and all **11 unit tests** passed.
 
 The CI workflow now also runs the routing benchmark, publishes its JSON in the workflow summary and uploads the report as a build artifact. The next run will provide the first CI-produced benchmark artifact.
 
@@ -47,7 +47,7 @@ The CI workflow now also runs the routing benchmark, publishes its JSON in the w
 - Instruction word counts are rough cost proxies, not provider token counts, latency or compute measurements.
 - Task relevance labels are manually authored and require independent review.
 - Evaluation values must come from an external, reproducible benchmark. The module does not invent or generate scores.
-- \`verified=True\` is an explicit evidence gate, not proof by itself. A future verifier must bind results to immutable run IDs, benchmark inputs, artifact hashes and independently produced test reports.
+- The verified flag is an explicit evidence gate, not proof by itself. A future verifier must bind results to immutable run IDs, benchmark inputs, artifact hashes and independently produced test reports.
 - Prompt evolution is proposal-only. No automatic promotion, self-modifying source code, deployment, or production integration is enabled.
 - The 26 modules are provisional and may be split, merged, replaced or expanded based on evidence.
 - This tool is intentionally outside the Android runtime. It does not change alarm behavior, application IDs, signing, or release versions.
