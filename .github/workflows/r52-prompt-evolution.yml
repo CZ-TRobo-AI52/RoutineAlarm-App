@@ -1,5 +1,4 @@
 name: R52 Prompt Evolution
-# Re-run after correcting the deterministic routing assertion.
 
 on:
   push:
@@ -31,3 +30,24 @@ jobs:
         run: python -m compileall -q tools/r52_prompt_evolution
       - name: Unit tests
         run: python -m unittest discover -s tools/r52_prompt_evolution -v
+      - name: Run routing benchmark
+        run: |
+          python tools/r52_prompt_evolution/benchmark.py \
+            --output "$RUNNER_TEMP/r52-routing-benchmark.json"
+      - name: Publish benchmark summary
+        run: |
+          {
+            echo "## R52 routing benchmark"
+            echo
+            echo "The report measures deterministic tag-routing coverage, not end-to-end model quality."
+            echo
+            echo '::json-fence-start::'
+            cat "$RUNNER_TEMP/r52-routing-benchmark.json"
+            echo '::json-fence-end::'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: r52-routing-benchmark-${{ github.sha }}
+          path: "$RUNNER_TEMP/r52-routing-benchmark.json"
+          if-no-files-found: error
