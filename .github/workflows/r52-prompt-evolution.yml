@@ -49,5 +49,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: r52-routing-benchmark-${{ github.sha }}
-          path: "$RUNNER_TEMP/r52-routing-benchmark.json"
+          path: "${{ runner.temp }}/r52-routing-benchmark.json"
           if-no-files-found: error
