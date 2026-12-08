@@ -31,7 +31,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("root-constitution", plan.module_ids)
         self.assertIn("self-evolution-governance", plan.module_ids)
         self.assertIn("engineering-evolution", plan.module_ids)
-        self.assertEqual(plan, registry().select("Improve code planning with evidence", max_modules=2))
+        self.assertEqual(plan, registry().select("Improve code planning with evidence", max_modules=8))
 
     def test_rejects_non_positive_module_limit(self):
         with self.assertRaises(ValueError):
