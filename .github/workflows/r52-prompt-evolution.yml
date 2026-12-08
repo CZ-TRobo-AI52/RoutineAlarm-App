@@ -41,9 +41,9 @@ jobs:
             echo
             echo "The report measures deterministic tag-routing coverage, not end-to-end model quality."
             echo
-            echo '::json-fence-start::'
+            echo '~~~json'
             cat "$RUNNER_TEMP/r52-routing-benchmark.json"
-            echo '::json-fence-end::'
+            echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
