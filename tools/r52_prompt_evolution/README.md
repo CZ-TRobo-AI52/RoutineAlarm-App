@@ -1,6 +1,6 @@
 # R52 Prompt & Instruction Evolution — Bootstrap
 
-**Status: IMPLEMENTED (bootstrap + routing benchmark) / TESTED (11 unit tests, latest CI run 26) / BENCHMARKED (curated routing coverage only) / NOT VERIFIED AS MODEL-QUALITY IMPROVEMENT**
+**Status: IMPLEMENTED (bootstrap + routing benchmark + evidence manifest) / TESTED (14 unit tests, CI run 33) / BENCHMARKED (curated routing coverage only) / INTEGRITY-RECHECKED (separate CI job) / NOT VERIFIED AS MODEL-QUALITY IMPROVEMENT**
 
 This isolated, dependency-free Python prototype establishes the first vertical slice:
 
@@ -10,6 +10,7 @@ This isolated, dependency-free Python prototype establishes the first vertical s
 4. **Evolution** — proposes bounded prompt compositions; it does not rewrite prompts or execute model calls.
 5. **Verification primitive** — checks an artifact SHA-256 and a separately supplied test exit code.
 6. **Routing benchmark** — compares specialist-module routing against a mandatory-only baseline, with direct-tag and paraphrase stress-test splits.
+7. **Evidence manifest** — binds report, test log, registry, dataset, source commit and workflow run; a separate CI job downloads the artifact and re-hashes all four evidence files.
 
 ## Run tests
 
@@ -33,11 +34,30 @@ python tools/r52_prompt_evolution/benchmark.py --max-modules 8 --output routing-
 
 The benchmark reports routing precision/recall, mandatory-only baseline recall, selected-module counts and estimated instruction-word costs. The paraphrase split is deliberately separate so lexical brittleness is visible rather than hidden in an aggregate.
 
+## Create and verify evidence locally
+
+The evidence CLI is normally invoked by CI after the unit tests and benchmark complete:
+
+~~~bash
+python tools/r52_prompt_evolution/evidence.py create --repo-root . --report benchmark_report.json --test-log unit_tests.log --output manifest.json
+python tools/r52_prompt_evolution/evidence.py verify --repo-root . --artifact-dir ./evidence
+~~~
+
+The manifest binds the checked-out workflow commit, pull-request source commit when present, workflow run ID, benchmark ID and SHA-256 digests for the report, test log, registry and benchmark cases. CI then re-downloads the uploaded artifact in a separate job and verifies the hashes and run identity.
+
+This is an integrity/provenance check, not an independent judgment that the benchmark labels or model outputs are correct.
+
 ## Validation record
 
-GitHub Actions run **48070200516** (run number 26) passed on head commit **05c990a5fa432ab250ae02d6292e88b3d8dbbdad**. Compile, all **11 unit tests**, benchmark execution, summary publication and artifact upload succeeded.
+GitHub Actions run **48070773182** (run number 33) passed on source head **d0b18eb4476ae952e04554375242f66b9413834b**:
+- Python compile check passed.
+- All **14 unit tests** passed.
+- Benchmark generation and evidence-manifest creation passed.
+- Evidence artifact upload passed.
+- Separate verification job re-hashed all four files and returned **passed=true**, with no errors.
 
-The run produced artifact **r52-routing-benchmark-066102d3a38b29f262c8dccd2380f4fa9f35b303**, SHA-256 **9ecccf9996df738dfc9ad73f7932d62439812424258e73d6cf3d5cb376c422e4**.
+Artifact: **r52-routing-evidence-f65f77bd0cb89eb0192ac533e13ca17a87ffd1aa**  
+Artifact ZIP SHA-256: **6ef6aef25360b39712d5304c0ae2b857f2759820845e63978ecdee2a88a07510**
 
 ### Benchmark result (r52-routing-v1)
 
@@ -58,7 +78,7 @@ For direct-tag cases, the candidate selected 14 specialist modules for 11 expect
 - Instruction word counts are rough cost proxies, not provider token counts, latency or compute measurements.
 - Task relevance labels are manually authored and require independent review.
 - Evaluation values must come from an external, reproducible benchmark. The module does not invent or generate scores.
-- The verified flag is an explicit evidence gate, not proof by itself. A future verifier must bind results to immutable run IDs, benchmark inputs, artifact hashes and independently produced test reports.
+- The evaluator's verified flag remains a caller-supplied Boolean. The separate CI manifest verifies artifact integrity and run binding, but does not yet replace this flag with a typed evidence object.
 - Prompt evolution is proposal-only. No automatic promotion, self-modifying source code, deployment, or production integration is enabled.
 - The 26 modules are provisional and may be split, merged, replaced or expanded based on evidence.
 - This tool is intentionally outside the Android runtime. It does not change alarm behavior, application IDs, signing, or release versions.
@@ -69,13 +89,13 @@ For direct-tag cases, the candidate selected 14 specialist modules for 11 expect
 2. Improve routing beyond exact keyword matching; compare semantic, embedding-based, classifier and LLM-assisted routers under identical constraints.
 3. Add matched end-to-end prompt trials with blind scoring for task quality, generalization, cost, latency and reviewer correction effort.
 4. Measure whether any routing quality gain justifies added prompt size and model-call overhead.
-5. Replace the caller-supplied verification Boolean with a verifiable evidence bundle bound to immutable run IDs, inputs, outputs, source commit and independent test reports.
+5. Replace the caller-supplied verification Boolean with a typed evidence object that requires valid provenance and independent verification.
 6. Only then consider automated prompt variant generation or promotion.
 
 ## Status vocabulary
 
 - **PROPOSED:** architecture and next gates.
-- **IMPLEMENTED:** bootstrap code, registry and routing benchmark committed.
+- **IMPLEMENTED:** bootstrap code, registry, routing benchmark and evidence manifest committed.
 - **TESTED:** requires a recorded passing test run.
 - **BENCHMARKED:** routing coverage has a reproducible harness; model-quality benefit is not established.
 - **DEPLOYED:** not applicable; no deployment performed.
