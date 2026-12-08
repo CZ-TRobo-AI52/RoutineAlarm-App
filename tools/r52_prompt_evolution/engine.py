@@ -97,6 +97,7 @@ class PromptRegistry:
     def select(self, task: str, max_modules: int = 8) -> PromptPlan:
         if max_modules < 1:
             raise ValueError("max_modules must be positive")
+
         words = set(re.findall(r"[a-z0-9][a-z0-9_-]*", task.lower()))
         ranked = []
         for module in self.modules.values():
@@ -109,17 +110,29 @@ class PromptRegistry:
             -pair[0].priority,
             pair[0].id,
         ))
-        chosen = ranked[:max_modules]
-        # The root constitution and governance are mandatory even under tight caps.
+
+        # always_include modules are mandatory; the requested cap applies to
+        # optional modules but can never remove mandatory safety/governance.
         mandatory = [
-            self.modules[key] for key in ("root-constitution", "self-evolution-governance")
-            if key in self.modules
+            module for module in self.modules.values() if module.always_include
         ]
-        selected = {module.id: module for module, _ in chosen}
-        for module in mandatory:
+        effective_limit = max(max_modules, len(mandatory))
+        selected = {module.id: module for module in mandatory}
+        selected_matches: dict[str, tuple[str, ...]] = {}
+        for module, matched in ranked:
+            if module.id in selected:
+                selected_matches[module.id] = matched
+                continue
+            if len(selected) >= effective_limit:
+                break
             selected[module.id] = module
+            selected_matches[module.id] = matched
+
         ordered = sorted(selected.values(), key=lambda item: (-item.priority, item.id))
-        matched_tags = sorted({tag for _, tags in chosen for tag in tags})
+        matched_tags = sorted({
+            tag for module_id, tags in selected_matches.items()
+            if module_id in selected for tag in tags
+        })
         return PromptPlan(
             module_ids=tuple(item.id for item in ordered),
             instructions=tuple(item.instruction for item in ordered),
