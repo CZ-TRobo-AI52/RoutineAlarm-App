@@ -26,14 +26,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Prepare evidence directory
+        run: mkdir -p "$RUNNER_TEMP/r52-evidence"
       - name: Compile
         run: python -m compileall -q tools/r52_prompt_evolution
       - name: Unit tests
-        run: python -m unittest discover -s tools/r52_prompt_evolution -v
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tools/r52_prompt_evolution -v 2>&1 \
+            | tee "$RUNNER_TEMP/r52-evidence/unit_tests.log"
       - name: Run routing benchmark
         run: |
           python tools/r52_prompt_evolution/benchmark.py \
-            --output "$RUNNER_TEMP/r52-routing-benchmark.json"
+            --output "$RUNNER_TEMP/r52-evidence/benchmark_report.json"
+      - name: Create evidence manifest
+        run: |
+          python tools/r52_prompt_evolution/evidence.py create \
+            --repo-root . \
+            --report "$RUNNER_TEMP/r52-evidence/benchmark_report.json" \
+            --test-log "$RUNNER_TEMP/r52-evidence/unit_tests.log" \
+            --output "$RUNNER_TEMP/r52-evidence/manifest.json"
       - name: Publish benchmark summary
         run: |
           {
@@ -42,12 +54,35 @@ jobs:
             echo "The report measures deterministic tag-routing coverage, not end-to-end model quality."
             echo
             echo '~~~json'
-            cat "$RUNNER_TEMP/r52-routing-benchmark.json"
+            cat "$RUNNER_TEMP/r52-evidence/benchmark_report.json"
             echo '~~~'
+            echo
+            echo "Evidence manifest created and bound to this workflow run."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload benchmark report
+      - name: Upload benchmark evidence
         uses: actions/upload-artifact@v4
         with:
-          name: r52-routing-benchmark-${{ github.sha }}
-          path: "${{ runner.temp }}/r52-routing-benchmark.json"
+          name: r52-routing-evidence-${{ github.sha }}
+          path: "${{ runner.temp }}/r52-evidence/"
           if-no-files-found: error
+
+  independent-evidence-check:
+    needs: prompt-evolution-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download evidence artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: r52-routing-evidence-${{ github.sha }}
+          path: "${{ runner.temp }}/r52-evidence/"
+      - name: Re-hash and verify evidence in separate job
+        run: |
+          python tools/r52_prompt_evolution/evidence.py verify \
+            --repo-root . \
+            --artifact-dir "$RUNNER_TEMP/r52-evidence"
