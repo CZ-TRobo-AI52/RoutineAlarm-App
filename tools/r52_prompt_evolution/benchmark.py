@@ -55,7 +55,7 @@ def run_benchmark(
             expected_total += len(expected)
             selected_total += len(specialist_selected)
             hits += case_hits
-            baseline_hits += len(expected & (mandatory - mandatory))
+            baseline_hits += len(expected & mandatory)
             candidate_instruction_words += sum(
                 len(registry.modules[module_id].instruction.split())
                 for module_id in selected
