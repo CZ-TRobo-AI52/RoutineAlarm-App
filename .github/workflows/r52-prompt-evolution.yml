@@ -1,0 +1,32 @@
+name: R52 Prompt Evolution
+
+on:
+  push:
+    branches:
+      - codex/r52-prompt-evolution-bootstrap
+    paths:
+      - "tools/r52_prompt_evolution/**"
+      - ".github/workflows/r52-prompt-evolution.yml"
+  pull_request:
+    paths:
+      - "tools/r52_prompt_evolution/**"
+      - ".github/workflows/r52-prompt-evolution.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prompt-evolution-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile
+        run: python -m compileall -q tools/r52_prompt_evolution
+      - name: Unit tests
+        run: python -m unittest discover -s tools/r52_prompt_evolution -v
