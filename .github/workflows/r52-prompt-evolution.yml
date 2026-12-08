@@ -1,4 +1,5 @@
 name: R52 Prompt Evolution
+# Re-run after correcting the deterministic routing assertion.
 
 on:
   push:
