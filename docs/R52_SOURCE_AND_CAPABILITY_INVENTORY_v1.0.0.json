@@ -1,0 +1,253 @@
+{
+  "schema": "R52_SOURCE_AND_CAPABILITY_INVENTORY/1",
+  "document_id": "R52-INVENTORY-CIR-001",
+  "version": "1.0.0",
+  "as_of": "2026-12-10",
+  "status": "PROPOSED_READ_ONLY_RECONCILIATION",
+  "repository": "CZ-TRobo-AI52/RoutineAlarm-App",
+  "integration_branch": "r52/open-ended-existence-master-architecture-v1",
+  "source_policy": {
+    "preserve_originals": true,
+    "no_bulk_deduplication": true,
+    "private_source_bundle_extracted": false,
+    "private_user_data_copied_to_repository": false,
+    "product_source_modified": false,
+    "runtime_or_database_modified": false
+  },
+  "chronos_private_source": {
+    "artifact_id": "CHRONOS-20261027-ALL-IN-ONE",
+    "filename": "R52_CHRONOS_CODEX1_SOFORTSTART_BLUEPRINT_19_6MB_20261027.md",
+    "classification": ["PRIVATE_SOURCE", "RESEARCH_SPECIFICATION"],
+    "bytes": 19598848,
+    "sha256": "dbda6017af7e16b67cbcae4339c482cf4a9e63508c6b6813aac8563258826983",
+    "blueprint_words": 16636,
+    "blueprint_chapters": "0-20 plus appendices A-G",
+    "baseline_traceability": {
+      "count": 172,
+      "status": "SPECIFIED_NOT_EXECUTED",
+      "tests_executed_by_specification": 0,
+      "id_prefixes": ["BASE", "NOTIF", "REC", "SHIFT", "CAL", "VOICE", "CRUD", "EXP"]
+    },
+    "extended_matrix": {
+      "count": 15302,
+      "case_families": 18,
+      "status": "SPECIFIED_NOT_EXECUTED",
+      "families": [
+        "WAKE_0449_RULE",
+        "PERSONAL_PLAN_REPLACEMENT",
+        "RESTORE_AUTHORIZATION",
+        "LEGACY_ALARM_RETIREMENT",
+        "RECEIPT_UNKNOWN_EFFECT",
+        "NOTIFICATION_DIRECT_ACTION",
+        "SNOOZE_DEPENDENCY_GRAPH",
+        "MANUAL_ROUTINE_CRUD",
+        "VOICE_ROUTINE_CRUD",
+        "ONESHOT_APPOINTMENTS",
+        "CALENDAR_SEMANTIC_ZOOM",
+        "SUPPLEMENT_SCHEDULE_35_16",
+        "TRAINING_ROUTINE_COMPOSITION",
+        "DEVICE_POWER_PERMISSION",
+        "PERSONAL_EVOLUTION_LAB",
+        "COORDINATED_TWO_WRITER_HANDOFF",
+        "OFFLINE_PRIVACY_IMPORT",
+        "UI_ACCESSIBILITY_PERFORMANCE"
+      ]
+    },
+    "embedded_private_source_bundle": {
+      "present": true,
+      "extracted": false,
+      "public_copy_permitted": false,
+      "note": "Contains private calendar/supplement/reference assets. Preserve in authorized private storage; do not copy into GitHub or CI."
+    }
+  },
+  "brain_blueprint_v3": {
+    "artifact_id": "R52-BRAIN-BLUEPRINT-3.0",
+    "filename": "Robo-AI52_Neural_Self_Becoming_Brain_Blueprint_v3_0_MASTER.md",
+    "classification": ["RESEARCH_SPECIFICATION", "LOCAL_REFERENCE"],
+    "bytes": 171650,
+    "sha256": "72684581b65f004fda1394bede672f2f9db1ca7c649b05cb080afa363ff82ad3",
+    "component_specifications": 60,
+    "declared_status": {
+      "blueprint": "SPECIFIED",
+      "python_contracts": "IMPLEMENTED_LOCAL",
+      "neural_reference_fabric": "IMPLEMENTED_LOCAL",
+      "tests": "TESTED_LOCAL",
+      "robo_ai52_integration": "NOT_INTEGRATED",
+      "deployment": "NOT_DEPLOYED",
+      "phenomenal_consciousness": "UNKNOWN_NOT_CLAIMED"
+    },
+    "integration_rule": "Map to existing authorities and build one non-duplicative vertical slice at a time; do not instantiate all 60 components as a parallel runtime."
+  },
+  "life_runtime_v0_2_1": {
+    "artifact_id": "R52-LIFE-RUNTIME-0.2.1",
+    "classification": ["REFERENCE_IMPLEMENTATION", "CANONICAL_BOUNDED_SLICE"],
+    "canonical_reference": "Robo-AI52_CANONICAL_INTEGRATION_2026-10-11_v1.8.md",
+    "bounded_slice": [
+      "authenticated social observation",
+      "append-only social event",
+      "direction-aware deliberation",
+      "immutable MemoryExposure",
+      "authorized action/outcome",
+      "counterfactual agency attribution",
+      "full-state replay gate",
+      "versioned capability evidence"
+    ],
+    "reported_status": {
+      "accepted": true,
+      "implemented": "local Python/SQLite service and container",
+      "tested": "local unit/socket/restart/security tests; exact count is in source build delta",
+      "benchmarked": "synthetic fixture only",
+      "integrated": "bounded reference slice only",
+      "deployed": "requires external terminal state and direct HTTP proof",
+      "verified": false
+    },
+    "non_claims": ["consciousness", "subjective feeling", "autonomous will", "general intelligence", "general self-improvement", "production safety", "24/7 availability"]
+  },
+  "routinealarm_alpha14": {
+    "repository": "CZ-TRobo-AI52/RoutineAlarm-App",
+    "selected_branch": "codex/routinealarm-alpha14-uiux",
+    "reference_commit": "b63837deba6909c1bdb4c2bc4290b080ab360209",
+    "commit_object_retrieved": true,
+    "branch_head_currently_rebound": false,
+    "tree_currently_rebound": false,
+    "stale_branch": {
+      "name": "codex/routinealarm-alpha14-integration",
+      "comparison": "32 commits behind selected UI/UX branch in 2026-12-05 handoff",
+      "decision": "DO_NOT_USE_AS_INTEGRATION_BASE"
+    },
+    "active_task": "R52-ALPHA14-FULL-P0-UNTIL-TERMINAL-20261102",
+    "run_scope": "RUN052_ONLY",
+    "latest_observed_status": "BLOCKED_WITH_EVIDENCE",
+    "daily_ready": false,
+    "unbound_gates": [
+      "original RUN052 dispatch package receiver-byte/hash/currentness verification",
+      "current original CURRENT_WORK_LEDGER_V4 receiver-byte/hash/currentness verification",
+      "live task revision/fingerprint",
+      "named task-row owner/reviewer",
+      "exact nonempty path allowlist",
+      "rollback baseline/procedure",
+      "active exclusive lease/fence/expiry",
+      "effect-time enforced HEAD/tree-CAS",
+      "revision/source-bound Daily READY"
+    ],
+    "source_derived_fgs_rejection_boundaries": [
+      "AlarmReceiver to AlarmService startForegroundService dispatch",
+      "training dispatch to TrainingSessionService",
+      "AlarmService foreground promotion",
+      "TrainingSessionService foreground promotion"
+    ],
+    "existing_run14_candidate": {
+      "reported_bytes": 7081,
+      "exact_bytes_hash_receiver_verified": false,
+      "reported_scope": "two service-promotion boundaries only",
+      "native_gradle_robolectric_tests_reported": false,
+      "decision": "PRESERVE; DO NOT RECONSTRUCT OR DUPLICATE"
+    }
+  },
+  "railway_runtime_recovery": {
+    "project": "Robo-AI52-Reality",
+    "last_direct_status_date": "2026-12-04",
+    "service_count": 5,
+    "services": {
+      "postgres": "OFFLINE",
+      "r52-node-a": "OFFLINE",
+      "r52-node-b": "OFFLINE",
+      "r52-social-canary": "OFFLINE",
+      "r52-model-gateway": "SLEEPING"
+    },
+    "running_replicas": 0,
+    "postgres": {
+      "backups": 0,
+      "backup_schedules": 0,
+      "pitr": false,
+      "volume_size_mb": 500,
+      "last_reported_volume_used_gb": 0.423739392
+    },
+    "recovery_verified": false,
+    "soak_72h_started": false,
+    "production_mutations_in_latest_report": 0,
+    "decision": "SEPARATE_TASK; NO_RECOVERY_MUTATION BEFORE TASK AUTHORITY AND RESTORABLE BACKUP GATES"
+  },
+  "governance_handoffs": {
+    "control": {
+      "conversation": "conv_1Nj5i09V2ZuhBSoW4oaj5",
+      "last_read_sequence": 679,
+      "message_id": "msg_yifRovioTAwog5e97dfbC",
+      "date": "2026-12-04",
+      "role": "independent read-only audit"
+    },
+    "daily_build": {
+      "conversation": "conv_iTAoH-haMA5VgAAcytDqg",
+      "last_read_sequence": 2493,
+      "message_id": "msg_9Ca0xABRhz2PwErBMLG8W",
+      "date": "2026-12-05",
+      "role": "canonical project/source/decision register"
+    },
+    "codex1": {
+      "conversation": "conv_18LfQCwAM4wUPS4L9thSl",
+      "last_read_sequence": 2002,
+      "message_id": "msg_24uyRvRvQUzNLjv6txP3r",
+      "date": "2026-12-05",
+      "role": "operative lead and sole serial shared-source integrator"
+    },
+    "forge": {
+      "conversation": "conv_jZOU1zh1Rd_3q8siRUx6T",
+      "last_read_sequence": 720,
+      "message_id": "msg_7Yfyiv2mHjrXKVec4-QJ0",
+      "date": "2026-12-04",
+      "role": "engineering/runtime candidate and recovery dependency"
+    },
+    "research": {
+      "conversation": "conv_RVk73LqUkP2J4Oy8_Z8eH",
+      "last_read_sequence": 485,
+      "message_id": "msg_Q8gtTW1Ge7jbSTgKbOm9B",
+      "date": "2026-12-04",
+      "role": "primary research and falsifiable experiments"
+    },
+    "workframe": {
+      "conversation": "conv_B4YevULwqN7wcbfMaprzs",
+      "last_read_sequence": 455,
+      "message_id": "msg_vD2gA3Q34I0FVvE67Q_Zj",
+      "date": "2026-12-02",
+      "role": "contracts, integration mapping and team alignment reset"
+    },
+    "evolution": {
+      "conversation": "conv_zwrygruYE9a03O1xhqSOr",
+      "last_read_sequence": 401,
+      "message_id": "msg_yoNTvP4FTGJqep1lgFo_G",
+      "date": "2026-12-02",
+      "role": "independent reproduction/evolution workstream"
+    }
+  },
+  "library_inventory": {
+    "last_report_date": "2026-12-05",
+    "root_files": 996,
+    "filename_heuristic_categories": {
+      "media": 297,
+      "other_unclassified": 461,
+      "architecture_vision_blueprint": 49,
+      "alpha14_routinealarm": 64,
+      "governance_team_orchestration": 53,
+      "alpha15": 12,
+      "soak_runtime_recovery": 8,
+      "forge": 50,
+      "workframe_cw": 2
+    },
+    "duplicate_basename_groups": 12,
+    "same_size_groups": 4,
+    "different_size_groups": 8,
+    "byte_level_duplicate_proof": false,
+    "workspace_roots": 16,
+    "folders_verified": 304,
+    "files_moved_deleted_or_renamed": 0
+  },
+  "limitations": [
+    "This is a partial evidence-bound inventory, not an exhaustive byte-level audit of every Library file or runtime repository.",
+    "ChronOS embedded private source bundle was not extracted.",
+    "Current Alpha14 branch HEAD/tree is not rebound by the latest available handoff.",
+    "Original RUN052 package and current original work ledger remain unverified.",
+    "Life Runtime exact source archive/build delta was not recovered in this inventory pass.",
+    "Railway runtime is not serving and no recovery/backup proof exists.",
+    "No new product code, build, tests, benchmark, deployment, or device acceptance was performed in this inventory pass."
+  ]
+}
