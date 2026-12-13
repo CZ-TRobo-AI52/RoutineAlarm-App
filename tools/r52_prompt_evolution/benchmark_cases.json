@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "r52-routing-v1",
+  "description": "Curated routing tasks. Paraphrase split is a lexical-generalization stress test, not a semantic benchmark.",
+  "cases": [
+    {
+      "id": "direct-research",
+      "split": "direct",
+      "family": "research",
+      "task": "Research a hypothesis with experiment and benchmark",
+      "required": [
+        "scientific-autonomy",
+        "discovery"
+      ]
+    },
+    {
+      "id": "direct-engineering",
+      "split": "direct",
+      "family": "engineering",
+      "task": "Implement code architecture and implementation changes",
+      "required": [
+        "engineering-evolution"
+      ]
+    },
+    {
+      "id": "direct-memory",
+      "split": "direct",
+      "family": "memory",
+      "task": "Improve retrieval and consolidation continuity",
+      "required": [
+        "memory-evolution"
+      ]
+    },
+    {
+      "id": "direct-learning",
+      "split": "direct",
+      "family": "learning",
+      "task": "Improve learning retention and transfer",
+      "required": [
+        "continual-learning",
+        "meta-learning"
+      ]
+    },
+    {
+      "id": "direct-agents",
+      "split": "direct",
+      "family": "multi-agent",
+      "task": "Coordinate agents collaboration and diversity",
+      "required": [
+        "collective-intelligence"
+      ]
+    },
+    {
+      "id": "direct-prompts",
+      "split": "direct",
+      "family": "prompting",
+      "task": "Compare prompt quality and instruction variants",
+      "required": [
+        "instruction-evolution",
+        "prompt-composition"
+      ]
+    },
+    {
+      "id": "direct-resources",
+      "split": "direct",
+      "family": "resources",
+      "task": "Reduce cost tokens compute time and budget",
+      "required": [
+        "resource-intelligence"
+      ]
+    },
+    {
+      "id": "direct-causality",
+      "split": "direct",
+      "family": "causal",
+      "task": "Debug causality root-cause and dependencies",
+      "required": [
+        "causal-intelligence"
+      ]
+    },
+    {
+      "id": "heldout-research",
+      "split": "heldout-paraphrase",
+      "family": "research",
+      "task": "Investigate competing explanations through controlled trials",
+      "required": [
+        "scientific-autonomy"
+      ]
+    },
+    {
+      "id": "heldout-memory",
+      "split": "heldout-paraphrase",
+      "family": "memory",
+      "task": "Retain personal episodes across sessions and reconstruct context",
+      "required": [
+        "memory-evolution"
+      ]
+    },
+    {
+      "id": "heldout-prompts",
+      "split": "heldout-paraphrase",
+      "family": "prompting",
+      "task": "Select and combine instruction components dynamically",
+      "required": [
+        "prompt-composition"
+      ]
+    },
+    {
+      "id": "heldout-search",
+      "split": "heldout-paraphrase",
+      "family": "discovery",
+      "task": "Reframe the question and explore a fundamentally different solution landscape",
+      "required": [
+        "search-space-expansion"
+      ]
+    }
+  ]
+}
