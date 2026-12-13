@@ -5,8 +5,6 @@ import tempfile
 import unittest
 
 from engine import (
-    Evaluation,
-    PromptEvaluator,
     PromptEvolution,
     PromptPlan,
     PromptRegistry,
@@ -36,25 +34,6 @@ class RegistryTests(unittest.TestCase):
     def test_rejects_non_positive_module_limit(self):
         with self.assertRaises(ValueError):
             registry().select("code", max_modules=0)
-
-
-class EvaluationTests(unittest.TestCase):
-    def test_accepts_verified_gain_within_cost_budget(self):
-        baseline = Evaluation(.70, .70, .60, .90, 1000, True)
-        candidate = Evaluation(.78, .76, .68, .90, 1050, True)
-        self.assertTrue(PromptEvaluator().compare(baseline, candidate).accepted)
-
-    def test_rejects_unverified_candidate(self):
-        baseline = Evaluation(.70, .70, .60, .90, 1000, True)
-        candidate = Evaluation(.90, .90, .90, .90, 1000, False)
-        decision = PromptEvaluator().compare(baseline, candidate)
-        self.assertFalse(decision.accepted)
-        self.assertIn("verification", decision.reason)
-
-    def test_rejects_regression_even_when_average_improves(self):
-        baseline = Evaluation(.70, .70, .60, .90, 1000, True)
-        candidate = Evaluation(.90, .90, .90, .70, 1000, True)
-        self.assertFalse(PromptEvaluator().compare(baseline, candidate).accepted)
 
 
 class EvolutionTests(unittest.TestCase):

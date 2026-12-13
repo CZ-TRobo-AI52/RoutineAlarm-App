@@ -6,12 +6,24 @@ an LLM or modify its own source code.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 from typing import Iterable
+
+if __package__:
+    from .evidence import (
+        CandidateEvidence, CandidateIdentity, VerificationContext,
+        verify_candidate_evidence,
+    )
+else:
+    from evidence import (
+        CandidateEvidence, CandidateIdentity, VerificationContext,
+        verify_candidate_evidence,
+    )
 
 
 @dataclass(frozen=True)
@@ -38,15 +50,27 @@ class Evaluation:
     generalization: float
     reliability: float
     token_cost: int
-    verified: bool = False
+    candidate: CandidateIdentity | None = field(default=None, kw_only=True)
+    evidence: CandidateEvidence | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         for name in ("accuracy", "completeness", "generalization", "reliability"):
             value = getattr(self, name)
-            if not 0.0 <= value <= 1.0:
+            if (type(value) not in (int, float)
+                    or not 0.0 <= value <= 1.0 or not math.isfinite(value)):
                 raise ValueError(f"{name} must be between 0 and 1")
-        if self.token_cost < 0:
-            raise ValueError("token_cost must be non-negative")
+        if type(self.token_cost) is not int or self.token_cost < 0:
+            raise ValueError("token_cost must be a non-negative integer")
+        if self.candidate is not None and type(self.candidate) is not CandidateIdentity:
+            raise TypeError("candidate must be a CandidateIdentity")
+        if self.evidence is not None and type(self.evidence) is not CandidateEvidence:
+            raise TypeError("evidence must be a CandidateEvidence reference")
+
+    def metrics(self) -> dict[str, int | float]:
+        """The exact measured values that the evidence report must bind."""
+        return {name: getattr(self, name) for name in (
+            "accuracy", "completeness", "generalization", "reliability", "token_cost",
+        )}
 
     @property
     def quality(self) -> float:
@@ -141,18 +165,31 @@ class PromptRegistry:
 
 
 class PromptEvaluator:
-    """Compares measured candidate outcomes against a fixed baseline."""
+    """Compares outcomes after rechecking candidate-bound evidence.
+
+    The trusted coordinator supplies verification_context independently of the
+    candidate. In particular its manifest pin must come from the independent
+    verifier, never from the submitted evidence itself. A missing context fails
+    closed. Artifact integrity does not establish semantic score correctness.
+    """
 
     def __init__(self, minimum_gain: float = 0.01, regression_tolerance: float = 0.02,
-                 max_token_growth: float = 0.10):
+                 max_token_growth: float = 0.10, *,
+                 verification_context: VerificationContext | None = None):
         self.minimum_gain = minimum_gain
         self.regression_tolerance = regression_tolerance
         self.max_token_growth = max_token_growth
+        self.verification_context = verification_context
 
     def compare(self, baseline: Evaluation, candidate: Evaluation) -> EvaluationDecision:
         delta = candidate.quality - baseline.quality
-        if not candidate.verified:
-            reason = "rejected: candidate lacks independent verification"
+        verification = verify_candidate_evidence(
+            candidate.evidence, self.verification_context, candidate.candidate,
+            candidate.metrics(), baseline.metrics(),
+        )
+        if not verification.passed:
+            reason = ("rejected: candidate evidence verification failed: "
+                      + "; ".join(verification.errors))
             accepted = False
         elif any(
             getattr(candidate, metric) < getattr(baseline, metric) - self.regression_tolerance

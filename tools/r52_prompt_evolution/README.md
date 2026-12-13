@@ -6,7 +6,7 @@ This isolated, dependency-free Python prototype establishes the first vertical s
 
 1. **Prompt Registry** — versioned JSON catalog of 26 provisional prompt modules.
 2. **Orchestrator** — deterministic task-tag routing with mandatory modules and a bounded optional-module budget.
-3. **Evaluator** — compares externally measured candidate metrics against a baseline and rejects unverified candidates, regressions, or excessive token growth.
+3. **Evaluator** — rechecks typed, candidate-bound evidence against an independently supplied verification context before comparing measured metrics, protected regressions and token growth.
 4. **Evolution** — proposes bounded prompt compositions; it does not rewrite prompts or execute model calls.
 5. **Verification primitive** — checks an artifact SHA-256 and a separately supplied test exit code.
 6. **Routing benchmark** — compares specialist-module routing against a mandatory-only baseline, with direct-tag and paraphrase stress-test splits.
@@ -47,6 +47,11 @@ The manifest binds the checked-out workflow commit, pull-request source commit w
 
 This is an integrity/provenance check, not an independent judgment that the benchmark labels or model outputs are correct.
 
+For candidate evaluations, see [EVALUATOR_EVIDENCE.md](EVALUATOR_EVIDENCE.md).
+The evaluator no longer accepts a caller-supplied verification Boolean. Its
+focused regression tests are in `test_candidate_evidence.py`; the historical CI
+record below describes the earlier bootstrap run, not the new patch.
+
 ## Validation record
 
 GitHub Actions run **48070773182** (run number 33) passed on source head **d0b18eb4476ae952e04554375242f66b9413834b**:
@@ -78,7 +83,7 @@ For direct-tag cases, the candidate selected 14 specialist modules for 11 expect
 - Instruction word counts are rough cost proxies, not provider token counts, latency or compute measurements.
 - Task relevance labels are manually authored and require independent review.
 - Evaluation values must come from an external, reproducible benchmark. The module does not invent or generate scores.
-- The evaluator's verified flag remains a caller-supplied Boolean. The separate CI manifest verifies artifact integrity and run binding, but does not yet replace this flag with a typed evidence object.
+- The evaluator requires a typed evidence reference and a separate trusted verification context. It rechecks manifest and artifact hashes, run identity, candidate identity and measured values on each comparison. The context's manifest pin must originate outside candidate-controlled data. Existing routing-only reports cannot authorize candidate evaluation.
 - Prompt evolution is proposal-only. No automatic promotion, self-modifying source code, deployment, or production integration is enabled.
 - The 26 modules are provisional and may be split, merged, replaced or expanded based on evidence.
 - This tool is intentionally outside the Android runtime. It does not change alarm behavior, application IDs, signing, or release versions.
@@ -89,7 +94,7 @@ For direct-tag cases, the candidate selected 14 specialist modules for 11 expect
 2. Improve routing beyond exact keyword matching; compare semantic, embedding-based, classifier and LLM-assisted routers under identical constraints.
 3. Add matched end-to-end prompt trials with blind scoring for task quality, generalization, cost, latency and reviewer correction effort.
 4. Measure whether any routing quality gain justifies added prompt size and model-call overhead.
-5. Replace the caller-supplied verification Boolean with a typed evidence object that requires valid provenance and independent verification.
+5. Connect future matched-task evaluation reports to an independently sourced verification context before using the evaluator to accept candidates. The typed validation boundary is implemented; the routing CI does not produce model-quality evidence.
 6. Only then consider automated prompt variant generation or promotion.
 
 ## Status vocabulary
