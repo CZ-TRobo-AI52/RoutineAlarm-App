@@ -16,6 +16,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import com.cztr.routinealarm.ui.studio.*
+import com.cztr.routinealarm.occurrence.*
+import java.time.Clock
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -40,6 +44,7 @@ class MainActivity : Activity() {
     private val colors get() = navigation.colors(resources.configuration)
 
     private val german = Locale.GERMAN
+    private val routineCatalogLoader = com.cztr.routinealarm.execution.LatestUiLoader()
     private val testStatusLoader = com.cztr.routinealarm.execution.LatestUiLoader()
 
     private var selectedDay: DayOfWeek =
@@ -48,6 +53,16 @@ class MainActivity : Activity() {
     private var showTrainingDetails = false
     private var studioFilter = com.cztr.routinealarm.ui.studio.StudioFilter.ALL
     private var studioSelectedId: String? = null
+    private val studioIo = com.cztr.routinealarm.execution.LatestUiLoader()
+    private var studioEditor: StudioEditorView? = null
+    private var restoredStudioEditor: Bundle? = null
+    private var studioSession: String? = null
+    private var studioSaveRequest: String? = null
+    private var studioActivation: PersonalRoutineActivationRequest? = null
+    private var studioActivationBusy = false
+    private var studioActivationBlocked = false
+    private var studioActivationNotice: String? = null
+    private var studioRenderGeneration = 0L
     private var recoveryRequestedThisSession = false
     private var weeklyUiVisible = true
 
@@ -74,6 +89,20 @@ class MainActivity : Activity() {
             it.name == savedInstanceState?.getString("r52_studio_filter")
         } ?: com.cztr.routinealarm.ui.studio.StudioFilter.ALL
         studioSelectedId = savedInstanceState?.getString("r52_studio_selected_id")
+        restoredStudioEditor = savedInstanceState?.getBundle("r52_studio_editor")
+        studioSession = savedInstanceState?.getString("r52_studio_session")
+        studioSaveRequest = savedInstanceState?.getString("r52_studio_save_request")
+        studioActivationNotice = savedInstanceState?.getString("r52_activation_notice")
+        studioActivationBlocked = savedInstanceState?.getBoolean("r52_activation_blocked") ?: false
+        savedInstanceState?.getBundle("r52_activation_request")?.let { original ->
+            studioActivation = runCatching { PersonalRoutineActivationRequest(
+                requireNotNull(original.getString("id")),
+                PersonalRoutinePersistence.decode(requireNotNull(original.getString("event"))),
+                true, original.getLong("version"), original.getLong("plan"),
+                requireNotNull(original.getString("epoch"))) }.getOrNull()
+            studioActivationBlocked = studioActivation == null
+            studioActivationNotice = "Aktivierungsanfrage unbestätigt. Keine automatische Wiederholung."
+        }
         render()
     }
 
@@ -83,6 +112,16 @@ class MainActivity : Activity() {
         outState.putBoolean("r52_training_details", showTrainingDetails)
         outState.putString("r52_studio_filter", studioFilter.name)
         outState.putString("r52_studio_selected_id", studioSelectedId)
+        outState.putBundle("r52_studio_editor", studioEditor?.saveDraftState() ?: restoredStudioEditor)
+        outState.putString("r52_studio_session", studioSession)
+        outState.putString("r52_studio_save_request", studioSaveRequest)
+        outState.putString("r52_activation_notice", studioActivationNotice)
+        outState.putBoolean("r52_activation_blocked", studioActivationBlocked)
+        studioActivation?.let { original -> outState.putBundle("r52_activation_request", Bundle().apply {
+            putString("id", original.stableRequestId); putString("event", PersonalRoutinePersistence.encode(original.event))
+            putLong("version", original.expectedVersion); putLong("plan", original.expectedPlanVersion)
+            putString("epoch", original.expectedRestoreEpoch)
+        }) }
         super.onSaveInstanceState(outState)
     }
 
@@ -116,6 +155,7 @@ class MainActivity : Activity() {
         weeklyUiVisible = false
         ScheduleState.unobserve(this, weeklyObserver)
         testStatusLoader.invalidate()
+        routineCatalogLoader.invalidate()
         super.onStop()
     }
 
@@ -133,11 +173,16 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         ScheduleState.unobserve(this, weeklyObserver)
         testStatusLoader.close()
+        routineCatalogLoader.close()
+        studioIo.close()
         super.onDestroy()
     }
 
     private fun render() {
+        studioRenderGeneration++
+        routineCatalogLoader.invalidate()
         testStatusLoader.invalidate()
+        studioIo.invalidate()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
@@ -145,90 +190,11 @@ class MainActivity : Activity() {
         addHeader(root)
         ScheduleState.writeNotice(this)?.let { root.addView(secondaryText(it)) }
         when (navigation.destination) {
-            AppDestination.TODAY -> {
-                val homeInput = com.cztr.routinealarm.ui.home.HomeProjectionSource.from(
-                    ZonedDateTime.now(), ScheduleState.isEnabled(this),
-                    AlarmScheduler.canScheduleExact(this), ScheduleRegistry.scheduledEvents)
-                val home = com.cztr.routinealarm.ui.home.HomeUiMapper.map(homeInput)
-                root.addView(com.cztr.routinealarm.ui.home.HomeScreenView(this, home, colors) { action ->
-                    when (action) {
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_PLAN,
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_TRAINING -> {
-                            navigation.destination = AppDestination.PLAN
-                            render()
-                        }
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_HISTORY -> openTestHistory()
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_BACKUP -> startActivity(
-                            Intent(this, com.cztr.routinealarm.backup.BackupActivity::class.java))
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.REFRESH -> render()
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_TEST,
-                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_SYSTEM -> {
-                            navigation.destination = AppDestination.MORE
-                            render()
-                        }
-                    }
-                })
-                addTestAlarmCard(root)
+            AppDestination.TODAY, AppDestination.PLAN -> {
+                addRoutineSurface(root)
+                if (navigation.destination == AppDestination.TODAY) addTestAlarmCard(root)
             }
-            AppDestination.PLAN -> {
-                val planInput = com.cztr.routinealarm.ui.plan.PlanProjectionSource.from(
-                    planEnabled = ScheduleState.isEnabled(this),
-                    exactAllowed = AlarmScheduler.canScheduleExact(this),
-                    activeEventCount = ScheduleRegistry.enabledEvents.size,
-                    selectedDay = selectedDay,
-                    events = PersonalSchedule.allEvents,
-                    training = TrainingSessionPlan.eventsFor(selectedDay),
-                    showTrainingDetails = showTrainingDetails,
-                )
-                val plan = com.cztr.routinealarm.ui.plan.PlanUiMapper.map(planInput)
-                root.addView(com.cztr.routinealarm.ui.plan.PlanScreenView(
-                    this,
-                    plan,
-                    colors,
-                    onPrimaryAction = {
-                        if (plan.availability == com.cztr.routinealarm.ui.plan.PlanAvailability.PERMISSION_REQUIRED) {
-                            navigation.destination = AppDestination.MORE
-                            render()
-                        } else if (ScheduleState.requestedEnabled(this)) {
-                            disableSchedule()
-                        } else {
-                            enableScheduleFromPlan()
-                        }
-                    },
-                    onSelectDay = { day ->
-                        selectedDay = day
-                        showTrainingDetails = false
-                        render()
-                    },
-                    onToggleTraining = {
-                        showTrainingDetails = !showTrainingDetails
-                        render()
-                    },
-                    requestedEnabled = ScheduleState.requestedEnabled(this),
-                ))
-            }
-            AppDestination.STUDIO -> {
-                val studioInput = com.cztr.routinealarm.ui.studio.StudioProjectionSource.from(
-                    PersonalSchedule.allEvents,
-                    studioFilter,
-                    studioSelectedId,
-                )
-                val studio = com.cztr.routinealarm.ui.studio.StudioUiMapper.map(studioInput)
-                root.addView(com.cztr.routinealarm.ui.studio.StudioScreenView(
-                    this,
-                    studio,
-                    colors,
-                    onSelectFilter = { filter ->
-                        studioFilter = filter
-                        studioSelectedId = null
-                        render()
-                    },
-                    onSelectRoutine = { id ->
-                        studioSelectedId = id
-                        render()
-                    },
-                ))
-            }
+            AppDestination.STUDIO -> addStudio(root)
             AppDestination.HISTORY -> addHistoryScreen(root)
             AppDestination.MORE -> {
                 @Suppress("DEPRECATION")
@@ -274,6 +240,299 @@ class MainActivity : Activity() {
             navigation.destination = target
             render()
         })
+    }
+
+
+
+    /** One immutable stored catalog per render; reads never grant scheduling authority. */
+    private fun addRoutineSurface(root: LinearLayout) {
+        val destination = navigation.destination
+        val day = selectedDay
+        val generation = studioRenderGeneration
+        val trainingDetails = showTrainingDetails
+        val requestedAt = ZonedDateTime.now()
+        val planEnabled = ScheduleState.isEnabled(this)
+        val requestedEnabled = ScheduleState.requestedEnabled(this)
+        val exactAllowed = AlarmScheduler.canScheduleExact(this)
+        fun isCurrent() = weeklyUiVisible && !isFinishing && !isDestroyed &&
+            studioRenderGeneration == generation && navigation.destination == destination && selectedDay == day
+        val target = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(target)
+        target.addView(secondaryText("Routinen werden geladen …"))
+        routineCatalogLoader.load({ ScheduleRegistry.load(applicationContext) }) { result ->
+            if (!isCurrent()) return@load
+            target.removeAllViews()
+            result.fold(onSuccess = { snapshot ->
+                when (destination) {
+                    AppDestination.TODAY -> {
+                val homeInput = com.cztr.routinealarm.ui.home.HomeProjectionSource.from(
+                    requestedAt, planEnabled,
+                    exactAllowed, snapshot.scheduledEvents)
+                val home = com.cztr.routinealarm.ui.home.HomeUiMapper.map(homeInput)
+                target.addView(com.cztr.routinealarm.ui.home.HomeScreenView(this, home, colors) { action ->
+                    if (isCurrent()) when (action) {
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_PLAN,
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_TRAINING -> {
+                            navigation.destination = AppDestination.PLAN
+                            render()
+                        }
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_HISTORY -> openTestHistory()
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_BACKUP -> startActivity(
+                            Intent(this, com.cztr.routinealarm.backup.BackupActivity::class.java))
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.REFRESH -> render()
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_TEST,
+                        com.cztr.routinealarm.ui.home.HomeQuickAction.OPEN_SYSTEM -> {
+                            navigation.destination = AppDestination.MORE
+                            render()
+                        }
+                    }
+                })
+
+                    }
+                    AppDestination.PLAN -> {
+                val planInput = com.cztr.routinealarm.ui.plan.PlanProjectionSource.from(
+                    planEnabled = planEnabled,
+                    exactAllowed = exactAllowed,
+                    activeEventCount = snapshot.scheduledEvents.count { it.enabled },
+                    selectedDay = day,
+                    events = snapshot.scheduledEvents.filterNot { TrainingSessionPlan.isStartEvent(it.id) },
+                    training = TrainingSessionPlan.eventsFor(day),
+                    showTrainingDetails = trainingDetails,
+                    storedEventIds = snapshot.definitions.filterValues { !it.quarantined }.keys,
+                )
+                val plan = com.cztr.routinealarm.ui.plan.PlanUiMapper.map(planInput)
+                target.addView(com.cztr.routinealarm.ui.plan.PlanScreenView(
+                    this,
+                    plan,
+                    colors,
+                    onPrimaryAction = primary@ {
+                        if (!isCurrent()) return@primary
+                        if (plan.availability == com.cztr.routinealarm.ui.plan.PlanAvailability.PERMISSION_REQUIRED) {
+                            navigation.destination = AppDestination.MORE
+                            render()
+                        } else if (ScheduleState.requestedEnabled(this)) {
+                            disableSchedule()
+                        } else {
+                            enableScheduleFromPlan()
+                        }
+                    },
+                    onSelectDay = changeDay@ { day ->
+                        if (!isCurrent()) return@changeDay
+                        selectedDay = day
+                        showTrainingDetails = false
+                        render()
+                    },
+                    onToggleTraining = toggle@ {
+                        if (!isCurrent()) return@toggle
+                        showTrainingDetails = !showTrainingDetails
+                        render()
+                    },
+                    requestedEnabled = requestedEnabled,
+                ))
+                    }
+                    else -> Unit
+                }
+            }, onFailure = {
+                target.addView(secondaryText("Gespeicherte Routinen konnten nicht geladen werden."))
+                target.addView(R52Button(this, "Erneut laden", colors).apply {
+                    setOnClickListener { if (isCurrent()) render() }
+                })
+            })
+        }
+    }
+
+    /** Catalog reads are snapshots on the existing UI I/O worker, never authority from static rows. */
+    private fun addStudio(root: LinearLayout) {
+        restoredStudioEditor?.let { state ->
+            val draft = runCatching { StudioEditorDraft.fromBundle(state) }.getOrNull()
+            restoredStudioEditor = null
+            if (draft != null) {
+                createStudioEditor(draft)
+                studioEditor?.restoreDraftState(state)
+            }
+        }
+        studioEditor?.let { editor ->
+            (editor.parent as? ViewGroup)?.removeView(editor)
+            if (editor.saveDraftState().getString("status") == StudioSaveStatus.UNKNOWN_EFFECT.name) {
+                root.addView(secondaryButton("Speicherstatus prüfen").apply {
+                    tag = "studio_save_status_check"
+                    setOnClickListener { reconcileStudioSave(editor, this) }
+                })
+            }
+            root.addView(editor)
+            return
+        }
+        studioActivationNotice?.let { root.addView(secondaryText(it)) }
+        studioActivation?.let { original ->
+            root.addView(secondaryButton(if (studioActivationBusy) "Aktivierung wird geprüft …" else "Ursprüngliche Aktivierung erneut anfragen").apply {
+                tag = "studio_activation_retry"; isEnabled = !studioActivationBusy
+                setOnClickListener { if (isEnabled) submitStudioActivation(original) }
+            })
+        }
+        val renderGeneration = studioRenderGeneration
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(container)
+        container.addView(secondaryText("Speicherung wird geprüft …"))
+        val app = applicationContext
+        studioIo.load({
+            SqliteOccurrenceRepository(app, Clock.systemDefaultZone()).use { it.personalRoutineCatalog() }
+        }) { result ->
+            if (isFinishing || isDestroyed || navigation.destination != AppDestination.STUDIO) return@load
+            container.removeAllViews()
+            result.fold(onSuccess = { catalog ->
+                val definitions = catalog.definitions.associateBy { it.event.id }
+                val events = ScheduleRegistry.personalEvents(catalog.definitions.map { it.event.copy(enabled = false) }).map { event ->
+                    val record = definitions[event.id]
+                    if (record != null && !record.quarantined) record.event else event
+                }
+                fun status(id: String, fallback: String): String = definitions[id]?.let {
+                    if (it.quarantined) "Importiert · gesperrt" else if (it.event.enabled) "Aktiviert · Wirkung nicht bestätigt" else "Pausiert"
+                } ?: fallback
+                val projected = StudioUiMapper.map(StudioProjectionSource.from(events, studioFilter, studioSelectedId))
+                val state = projected.copy(items = projected.items.map { it.copy(statusLabel = status(it.id, it.statusLabel)) },
+                    selected = projected.selected?.let { it.copy(statusLabel = status(it.id, it.statusLabel)) })
+                val eligible = definitions[studioSelectedId]?.takeIf { !it.quarantined && !it.event.enabled }
+                    ?.takeIf { studioActivation == null && !studioActivationBlocked }
+                container.addView(StudioScreenView(this, state, colors,
+                    onSelectFilter = { studioFilter = it; studioSelectedId = null; render() },
+                    onSelectRoutine = { studioSelectedId = it; render() },
+                    onCreateRoutine = { openStudioEditor(null) },
+                    onEditRoutine = { openStudioEditor(it) },
+                    onActivateRoutine = { id ->
+                        if (eligible != null && id == eligible.event.id && renderGeneration == studioRenderGeneration &&
+                            navigation.destination == AppDestination.STUDIO && studioEditor == null &&
+                            studioActivation == null && !isFinishing && !isDestroyed) {
+                            val original = PersonalRoutineActivationRequest(java.util.UUID.randomUUID().toString(),
+                                PersonalRoutinePersistence.decode(PersonalRoutinePersistence.encode(eligible.event)),
+                                true, eligible.version, eligible.planVersion, eligible.restoreEpoch)
+                            studioActivation = original
+                            submitStudioActivation(original)
+                        }
+                    }, activationRoutineId = eligible?.event?.id, activationBusy = studioActivationBusy))
+            }, onFailure = {
+                container.addView(secondaryText("Routinen konnten nicht geladen werden. Bitte erneut versuchen."))
+                container.addView(Button(this).apply { text = "Erneut laden"; setOnClickListener { render() } })
+            })
+        }
+    }
+
+    /** Retry always uses the retained immutable command; a receipt never grants a new effect. */
+    private fun submitStudioActivation(original: PersonalRoutineActivationRequest) {
+        if (studioActivationBusy || studioActivation != original || isFinishing || isDestroyed) return
+        studioActivationBusy = true
+        studioActivationNotice = "Aktivierung angefragt; Wirkung unbestätigt."
+        render()
+        ScheduleState.requestPersonalRoutineEnabled(applicationContext, original) { result ->
+            if (isDestroyed || isFinishing || studioActivation != original) return@requestPersonalRoutineEnabled
+            studioActivationBusy = false
+            val saved = result.persistence as? PersonalRoutineSaveResult.Saved
+            studioActivationNotice = when {
+                saved?.duplicate == true -> "Frühere Anfrage gespeichert. Keine neue Alarmwirkung bestätigt."
+                result.persistence is PersonalRoutineSaveResult.Conflict -> "Routine wurde zwischenzeitlich geändert oder gesperrt. Bitte aktuellen Stand prüfen."
+                saved != null && result.reason == "WEEKLY_DISABLED" -> "Aktivierung gespeichert. Wochenplan ist pausiert; kein Alarm beauftragt."
+                saved != null && result.reason == "EXACT_PERMISSION_REQUIRED" -> "Aktivierung gespeichert. Berechtigung für genaue Alarme fehlt; kein Alarm beauftragt."
+                saved != null -> "Aktivierung gespeichert. Alarmwirkung bleibt unbestätigt."
+                else -> "Aktivierungsanfrage unbestätigt. Ursprüngliche Aktivierung kann erneut angefragt werden."
+            }
+            if (saved != null || result.persistence is PersonalRoutineSaveResult.Conflict) studioActivation = null
+            if (navigation.destination == AppDestination.STUDIO && studioEditor == null && weeklyUiVisible) render()
+        }
+    }
+
+    private fun openStudioEditor(eventId: String?) {
+        if (studioEditor != null) return
+        val session = java.util.UUID.randomUUID().toString()
+        studioSession = session
+        val app = applicationContext
+        studioIo.load({
+            SqliteOccurrenceRepository(app, Clock.systemDefaultZone()).use { repository ->
+                if (eventId == null) StudioEditorDraft.create(0, repository.deliveryEpoch())
+                else {
+                    val record = checkNotNull(repository.personalRoutineEditorSnapshot(eventId)) {
+                        "Routine nicht mehr vorhanden."
+                    }
+                    check(!record.quarantined) { "Importierte Routine bleibt gesperrt." }
+                    StudioEditorDraft.edit(record.event, record.version, record.planVersion, record.restoreEpoch)
+                }
+            }
+        }) { result ->
+            if (session != studioSession || isFinishing || isDestroyed || navigation.destination != AppDestination.STUDIO) return@load
+            result.fold(onSuccess = { createStudioEditor(it); render() },
+                onFailure = { Toast.makeText(this, "Routine konnte nicht geöffnet werden. Bitte neu laden.", Toast.LENGTH_LONG).show() })
+        }
+    }
+
+    /** Read the original receipt only. Missing replies never justify a new write or fresh fences. */
+    private fun reconcileStudioSave(editor: StudioEditorView, button: Button) {
+        val session = studioSession ?: return
+        val draft = editor.currentDraft()
+        if (studioEditor !== editor || studioSaveRequest != draft.requestId || draft.submittedPayload == null) return
+        val original = runCatching { PersonalRoutineSaveRequest(draft.requestId,
+            draft.event().copy(daysOfWeek = draft.days.toSet()), draft.expectedVersion,
+            draft.expectedPlanVersion, draft.expectedRestoreEpoch) }.getOrNull() ?: return
+        button.isEnabled = false
+        val app = applicationContext
+        studioIo.load({
+            SqliteOccurrenceRepository(app, Clock.systemDefaultZone()).use { it.personalRoutineSaveReceipt(original) }
+        }) { result ->
+            if (studioSession != session || studioSaveRequest != original.stableRequestId ||
+                studioEditor !== editor || isFinishing || isDestroyed || navigation.destination != AppDestination.STUDIO) return@load
+            button.isEnabled = true
+            result.fold(onSuccess = { receipt ->
+                if (receipt == null) editor.setSaveStatus(StudioSaveStatus.UNKNOWN_EFFECT,
+                    "Noch kein Speicherbeleg. Dein Entwurf bleibt erhalten. Bitte erneut prüfen.")
+                else {
+                    // Receipt acknowledges a historical request; the current definition is loaded afresh.
+                    studioSelectedId = original.event.id
+                    clearStudioEditor()
+                    Toast.makeText(this, "Frühere Speicheranfrage bestätigt. Aktueller Stand wird geladen.", Toast.LENGTH_SHORT).show()
+                    render()
+                }
+            }, onFailure = { editor.setSaveStatus(StudioSaveStatus.UNKNOWN_EFFECT,
+                "Speicherstatus konnte nicht gelesen werden. Dein Entwurf bleibt erhalten.") })
+        }
+    }
+
+    private fun createStudioEditor(draft: StudioEditorDraft) {
+        val session = studioSession ?: java.util.UUID.randomUUID().toString().also { studioSession = it }
+        studioEditor = StudioEditorView(this, draft, colors,
+            onSave = { request -> saveStudioRoutine(session, request) },
+            onCancel = {
+                if (studioSession == session) { clearStudioEditor(); render() }
+            })
+    }
+
+    private fun clearStudioEditor() {
+        studioSession = null; studioSaveRequest = null
+        studioEditor = null; restoredStudioEditor = null
+    }
+
+    private fun saveStudioRoutine(session: String, request: StudioSaveRequest) {
+        val editor = studioEditor ?: return
+        if (studioSession != session || editor.currentDraft().eventId != request.event.id) return
+        studioSaveRequest = request.requestId
+        val app = applicationContext
+        val original = PersonalRoutineSaveRequest(request.requestId,
+            request.event.copy(daysOfWeek = request.event.daysOfWeek.toSet()), request.expectedVersion,
+            request.expectedPlanVersion, request.expectedRestoreEpoch)
+        val admitted = studioIo.submit({
+            SqliteOccurrenceRepository(app, Clock.systemDefaultZone()).use { it.savePersonalRoutine(original) }
+        }) { result ->
+            if (studioSession != session || studioSaveRequest != request.requestId || studioEditor !== editor || isDestroyed) return@submit
+            result.fold(onSuccess = { outcome ->
+                when (outcome) {
+                    is PersonalRoutineSaveResult.Saved -> {
+                        // Historical duplicate receipts acknowledge this request only; reload current data.
+                        studioSelectedId = request.event.id
+                        clearStudioEditor()
+                        Toast.makeText(this, "Speicheranfrage bestätigt. Aktueller Stand wird geladen.", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
+                    is PersonalRoutineSaveResult.Conflict -> editor.setSaveStatus(StudioSaveStatus.CONFLICT)
+                }
+            }, onFailure = { editor.setSaveStatus(StudioSaveStatus.UNKNOWN_EFFECT); render() })
+        }
+        if (!admitted) editor.setSaveStatus(StudioSaveStatus.ERROR)
     }
 
     private fun addHeader(

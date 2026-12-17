@@ -14,6 +14,9 @@ import java.util.concurrent.TimeUnit
 
 object AlarmScheduler {
 
+    const val EXTRA_ROUTINE_PLAN_VERSION = "routine_plan_version"
+    const val EXTRA_ROUTINE_VERSION = "routine_definition_version"
+    const val EXTRA_ROUTINE_EPOCH = "routine_definition_epoch"
     const val EXTRA_EVENT_ID = "event_id"
     const val EXTRA_TITLE = "title"
     const val EXTRA_SPOKEN_TEXT = "spoken_text"
@@ -43,6 +46,13 @@ object AlarmScheduler {
     fun scheduleAll(
         context: Context
     ): Int {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            val generation = ScheduleState.restoreGeneration(context)
+            ScheduleState.dispatchStorage {
+                if (generation == ScheduleState.restoreGeneration(context) && ScheduleState.isEnabled(context)) scheduleAll(context)
+            }
+            return 0 // asynchronous request, never a fabricated scheduled-count receipt
+        }
         cancelIneligibleEvents(context)
         if (!canScheduleExact(context)) {
             return 0
@@ -50,12 +60,13 @@ object AlarmScheduler {
 
         var scheduled = 0
 
-        ScheduleRegistry.enabledEvents.forEach { event ->
+        val snapshot = runCatching { ScheduleRegistry.load(context) }.getOrElse {
+            Log.w("RoutineAlarm", "Gespeicherter Plan nicht lesbar; keine Planung", it)
+            return 0
+        }
+        snapshot.scheduledEvents.filter { it.enabled }.forEach { event ->
             if (
-                scheduleEvent(
-                    context,
-                    event
-                )
+                scheduleEventFromSnapshot(context, event, ZonedDateTime.now(), snapshot)
             ) {
                 scheduled++
             }
@@ -65,34 +76,50 @@ object AlarmScheduler {
     }
 
     fun cancelAll(context: Context) {
-        cancelEvents(context, ScheduleRegistry.allEvents)
+        val events = runCatching { ScheduleRegistry.load(context).allEvents }.getOrDefault(ScheduleRegistry.allEvents)
+        cancelEvents(context, events)
     }
 
     fun cancelIneligibleEvents(context: Context) {
-        cancelEvents(context, ScheduleRegistry.allEvents.filter {
-            ScheduleRegistry.scheduledById(it.id)?.enabled != true
-        })
+        val snapshot = runCatching { ScheduleRegistry.load(context) }.getOrNull()
+        // An unreadable database cannot authorize static defaults. Cleanup never creates a token.
+        cancelEvents(context, snapshot?.allEvents?.filter {
+            snapshot.scheduledById(it.id)?.enabled != true
+        } ?: ScheduleRegistry.allEvents)
     }
 
     private fun cancelEvents(context: Context, events: List<RoutineEvent>) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         events.forEach { event ->
-            try {
-                // Reuse the historical identity without creating a token during cleanup.
-                val intent = Intent(context, AlarmReceiver::class.java).apply {
-                    data = eventUri(event.id)
-                }
-                val pendingIntent = PendingIntent.getBroadcast(
-                    context, 0, intent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                ) ?: return@forEach
-                alarmManager.cancel(pendingIntent)
-                pendingIntent.cancel()
-            } catch (error: RuntimeException) {
-                // Keep other cleanup/scheduling independent; the receiver also rejects old cues.
+            try { cancelEventRegistration(context, event.id) }
+            catch (error: RuntimeException) {
                 Log.w("RoutineAlarm", "Alte Alarmregistrierung nicht bestätigt entfernt: " + event.id, error)
             }
         }
+    }
+
+    private fun cancelEventRegistration(context: Context, eventId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, AlarmReceiver::class.java).apply { data = eventUri(eventId) }
+        val pending = PendingIntent.getBroadcast(context, 0, intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
+        alarmManager.cancel(pending)
+        pending.cancel()
+    }
+
+    /** Only ScheduleState's committed, ticket-fenced explicit command calls this worker adapter.
+     * No SQLite, broad plan replacement, or running-output stop occurs in this effect window.
+     */
+    internal fun reconcilePersonalRoutineRegistration(context: Context,
+        record: com.cztr.routinealarm.occurrence.PersonalRoutineRecord) {
+        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
+        check(!record.quarantined && record.version > 0 && record.planVersion > 0)
+        if (!record.event.enabled) {
+            cancelEventRegistration(context, record.event.id)
+            return
+        }
+        val snapshot = ScheduleRegistry.Snapshot(listOf(record.event), listOf(record.event),
+            mapOf(record.event.id to record), record.restoreEpoch)
+        check(scheduleEventFromSnapshot(context, record.event, ZonedDateTime.now(), snapshot))
     }
 
     fun scheduleEvent(
@@ -101,9 +128,15 @@ object AlarmScheduler {
         now: ZonedDateTime =
             ZonedDateTime.now()
     ): Boolean {
+        val snapshot = runCatching { ScheduleRegistry.load(context) }.getOrNull() ?: return false
+        return scheduleEventFromSnapshot(context, event, now, snapshot)
+    }
+
+    private fun scheduleEventFromSnapshot(context: Context, event: RoutineEvent, now: ZonedDateTime,
+        snapshot: ScheduleRegistry.Snapshot): Boolean {
         if (
             !event.enabled ||
-            ScheduleRegistry.scheduledById(event.id) != event ||
+            snapshot.scheduledById(event.id) != event ||
             !canScheduleExact(context)
         ) {
             return false
@@ -125,7 +158,8 @@ object AlarmScheduler {
             next.toInstant().toEpochMilli(),
             eventPendingIntent(
                 context,
-                event
+                event,
+                snapshot
             )
         )
 
@@ -246,7 +280,8 @@ object AlarmScheduler {
 
     private fun eventPendingIntent(
         context: Context,
-        event: RoutineEvent
+        event: RoutineEvent,
+        snapshot: ScheduleRegistry.Snapshot
     ): PendingIntent {
         val intent =
             Intent(
@@ -254,6 +289,9 @@ object AlarmScheduler {
                 AlarmReceiver::class.java
             ).apply {
                 data = eventUri(event.id)
+                putExtra(EXTRA_ROUTINE_PLAN_VERSION, snapshot.definitions[event.id]?.planVersion ?: 0L)
+                putExtra(EXTRA_ROUTINE_VERSION, snapshot.definitions[event.id]?.version ?: 0L)
+                putExtra(EXTRA_ROUTINE_EPOCH, snapshot.restoreEpoch)
 
                 putExtra(EXTRA_RESTORE_GENERATION, ScheduleState.restoreGeneration(context))
 
