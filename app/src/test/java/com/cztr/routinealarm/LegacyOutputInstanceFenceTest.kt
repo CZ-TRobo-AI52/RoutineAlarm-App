@@ -3,6 +3,7 @@ package com.cztr.routinealarm
 
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.service.notification.StatusBarNotification
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -115,6 +116,87 @@ class LegacyOutputInstanceFenceTest {
         clickAndDeliver(old,"Erledigt")
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
+    private fun fallbackPosts(): List<StatusBarNotification> =
+        notifications.activeNotifications.filter { it.tag?.startsWith("alarm-fallback:") == true }
+
+    private fun fallbackScreen(post: StatusBarNotification): Intent =
+        Intent(shadowOf(requireNotNull(post.notification.contentIntent)).savedIntent)
+
+    private fun clickFallback(intent: Intent, label: String) {
+        val screen = Robolectric.buildActivity(AlarmActivity::class.java, intent).setup()
+        val actions = buttons(screen.get().window.decorView)
+        assertFalse("Fallback must not expose service-only output close", actions.any { it.text == "Nur Ausgabe schließen" })
+        actions.single { it.text == label }.performClick()
+        assertNull("Fallback action must not start AlarmService", shadowOf(context).nextStartedService)
+        screen.pause().stop().destroy()
+    }
+
+    @Test @Config(sdk = [31])
+    fun identicalFallbackDeliveryCreatesFreshOwnedOutputs() {
+        service.onStartCommand(delivery("Live service"), 0, 1)
+        val source = delivery("Same fallback")
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        AlarmReceiver().onReceive(context, source)
+        val old = fallbackPosts().single()
+        AlarmReceiver().onReceive(context, Intent(source))
+        val newer = fallbackPosts().single { it.tag != old.tag }
+        assertEquals(2, fallbackPosts().size)
+        assertNotEquals(old.notification.contentIntent, newer.notification.contentIntent)
+        assertNotEquals(fallbackScreen(old).data, fallbackScreen(newer).data)
+        assertNotEquals(AlarmReceiver.fallbackToken(fallbackScreen(old)),
+            AlarmReceiver.fallbackToken(fallbackScreen(newer)))
+
+        clickFallback(fallbackScreen(old), "Nur Anzeige schließen")
+        assertEquals(setOf(old.tag, newer.tag), fallbackPosts().map { it.tag }.toSet())
+        clickFallback(fallbackScreen(old), "Erledigt")
+        assertEquals(newer.tag, fallbackPosts().single().tag)
+        clickFallback(fallbackScreen(old), "Überspringen") // Replayed old handle.
+        assertEquals(newer.tag, fallbackPosts().single().tag)
+        clickFallback(fallbackScreen(newer), "5 Minuten später")
+        assertTrue(fallbackPosts().isEmpty())
+        assertEquals(1, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
+        assertNotNull(shadowOf(notifications).getNotification(AlarmService.NOTIFICATION_ID))
+        assertFalse(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test @Config(sdk = [31])
+    fun fallbackDoneAndSkipAreOwnedAndMalformedHandleCannotStopService() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        AlarmReceiver().onReceive(context, delivery("First"))
+        val first = fallbackPosts().single()
+        AlarmReceiver().onReceive(context, delivery("Second"))
+        val second = fallbackPosts().single { it.tag != first.tag }
+        val malformed = fallbackScreen(first).putExtra(AlarmReceiver.EXTRA_FALLBACK_OUTPUT,
+            requireNotNull(AlarmReceiver.fallbackToken(fallbackScreen(second))))
+        clickFallback(malformed, "Erledigt")
+        assertEquals(2, fallbackPosts().size)
+        clickFallback(fallbackScreen(first), "Erledigt")
+        assertEquals(second.tag, fallbackPosts().single().tag)
+        clickFallback(fallbackScreen(second), "Überspringen")
+        assertTrue(fallbackPosts().isEmpty())
+    }
+
+    @Test @Config(sdk = [31], shadows = [
+        Alpha13ServiceAuthorityContractTest.ObservedSpeech::class,
+        LegacySnoozeRequestContractTest.ThrowsAfterRegistration::class,
+    ])
+    fun unknownSnoozeEffectRetainsOwnedFallbackUntilSuccessfulRetry() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        AlarmReceiver().onReceive(context, delivery("Uncertain"))
+        val post = fallbackPosts().single()
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val screen = Robolectric.buildActivity(AlarmActivity::class.java, fallbackScreen(post)).setup()
+        buttons(screen.get().window.decorView).single { it.text == "5 Minuten später" }.performClick()
+        assertFalse(screen.get().isFinishing)
+        assertEquals(post.tag, fallbackPosts().single().tag)
+        assertNull(shadowOf(context).nextStartedService)
+        buttons(screen.get().window.decorView).single { it.text == "5 Min. erneut" }.performClick()
+        assertTrue(screen.get().isFinishing)
+        assertTrue(fallbackPosts().isEmpty())
+        assertNull(shadowOf(context).nextStartedService)
+        screen.pause().stop().destroy()
+    }
+
     @Test fun oldNotificationHandleCannotAcquireNewInstanceAuthority() {
         service.onStartCommand(delivery("Same"),0,1)
         val old=shadowOf(notifications).getNotification(AlarmService.NOTIFICATION_ID).fullScreenIntent

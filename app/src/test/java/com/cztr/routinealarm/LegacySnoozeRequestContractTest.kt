@@ -2,6 +2,10 @@
 package com.cztr.routinealarm
 
 import android.app.AlarmManager
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
+import android.content.ComponentName
+import android.content.ContextWrapper
 import android.app.PendingIntent
 import android.app.NotificationManager
 import android.content.Context
@@ -186,6 +190,55 @@ class LegacySnoozeRequestContractTest {
         assertTrue(AlarmScheduler.submitSnooze(context, prepared))
         assertTrue(AlarmScheduler.submitSnooze(context, prepared))
         assertEquals(1, shadowOf(manager).scheduledAlarms.size)
+    }
+
+    @Test @Config(sdk = [31])
+    fun inexactOneShotDoesNotStartForegroundService() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        val delivery = source().setData(Uri.parse("routinealarm://snooze/fallback-identity"))
+            .putExtra(AlarmScheduler.EXTRA_MODE, EventMode.ROUTINE.name)
+        AlarmReceiver().onReceive(context, delivery)
+        assertNull(shadowOf(context).nextStartedService)
+        assertFallbackPayload(delivery)
+    }
+
+    @Test @Config(sdk = [31])
+    fun rejectedForegroundStartFallsBackWithoutRetry() {
+        val delivery = source().setData(Uri.parse("routinealarm://snooze/fgs-denied"))
+        var attempts = 0
+        val denied = object : ContextWrapper(context) {
+            override fun startForegroundService(service: Intent): ComponentName? {
+                attempts++
+                throw ForegroundServiceStartNotAllowedException("Injected API31 rejection")
+            }
+        }
+        AlarmReceiver().onReceive(denied, delivery)
+        assertEquals(1, attempts)
+        assertNull(shadowOf(context).nextStartedService)
+        assertFallbackPayload(delivery)
+    }
+
+    private fun assertFallbackPayload(delivery: Intent) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val posted = notifications.activeNotifications.single { it.tag?.startsWith("alarm-fallback:") == true }
+        val notification = posted.notification
+        assertEquals(Notification.CATEGORY_ALARM, notification.category)
+        val handle = requireNotNull(notification.fullScreenIntent)
+        assertEquals(handle, notification.contentIntent)
+        val alarmScreen = shadowOf(handle).savedIntent
+        val token = requireNotNull(AlarmReceiver.fallbackToken(alarmScreen))
+        assertEquals(AlarmReceiver.fallbackTag(token), posted.tag)
+        assertEquals(AlarmReceiver.FALLBACK_NOTIFICATION_ID, posted.id)
+        assertEquals(delivery.dataString, alarmScreen.getStringExtra(AlarmReceiver.EXTRA_FALLBACK_SOURCE_URI))
+        assertEquals(delivery.getStringExtra(AlarmScheduler.EXTRA_RESTORE_GENERATION),
+            alarmScreen.getStringExtra(AlarmScheduler.EXTRA_RESTORE_GENERATION))
+        assertEquals(delivery.getStringExtra(AlarmScheduler.EXTRA_TITLE),
+            alarmScreen.getStringExtra(AlarmScheduler.EXTRA_TITLE))
+        assertEquals(delivery.getStringExtra(AlarmScheduler.EXTRA_SPOKEN_TEXT),
+            alarmScreen.getStringExtra(AlarmScheduler.EXTRA_SPOKEN_TEXT))
+        assertEquals(EventMode.ROUTINE.name, alarmScreen.getStringExtra(AlarmScheduler.EXTRA_MODE))
+        assertFalse(alarmScreen.getBooleanExtra(AlarmScheduler.EXTRA_RECURRING, true))
+        assertFalse(alarmScreen.hasExtra(AlarmService.EXTRA_OUTPUT_INSTANCE))
     }
 
     @Test @Config(shadows = [ThrowsAfterRegistration::class])

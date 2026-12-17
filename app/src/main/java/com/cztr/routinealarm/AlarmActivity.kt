@@ -1,6 +1,7 @@
 package com.cztr.routinealarm
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -64,12 +65,11 @@ class AlarmActivity : Activity() {
             title = title,
             spokenText = spokenText,
             now = LocalDateTime.now(),
-            deliveryAllowed = !invalidSavedSnooze &&
+            deliveryAllowed = !invalidSavedSnooze && hasValidOutputHandle() &&
                 ScheduleState.isDeliveryAllowed(this, originalAdmission),
             pendingSnoozeMinutes = preparedSnoozeMinutes,
-            outputInstanceAvailable = originalAdmission
-                .getStringExtra(AlarmService.EXTRA_OUTPUT_INSTANCE)
-                ?.isNotBlank() == true,
+            outputInstanceAvailable = !AlarmReceiver.isFallbackHandle(originalAdmission) &&
+                originalAdmission.getStringExtra(AlarmService.EXTRA_OUTPUT_INSTANCE)?.isNotBlank() == true,
         ))
         window.statusBarColor = colors.background
         window.navigationBarColor = colors.background
@@ -99,7 +99,7 @@ class AlarmActivity : Activity() {
     }
 
     private fun submitSnooze(minutes: Int) {
-        if (invalidSavedSnooze || !ScheduleState.isDeliveryAllowed(this, originalAdmission)) {
+        if (invalidSavedSnooze || !hasValidOutputHandle() || !ScheduleState.isDeliveryAllowed(this, originalAdmission)) {
             Toast.makeText(this, "Diese Alarmausgabe ist nicht mehr aktuell.", Toast.LENGTH_LONG).show()
             renderAlarm()
             return
@@ -153,7 +153,19 @@ class AlarmActivity : Activity() {
         finish()
     }
 
+    private fun hasValidOutputHandle(): Boolean =
+        !AlarmReceiver.isFallbackHandle(originalAdmission) ||
+            AlarmReceiver.fallbackToken(originalAdmission) != null
+
     private fun stopAlarm() {
+        if (AlarmReceiver.isFallbackHandle(originalAdmission)) {
+            // Invalid or stale fallback handles must never fall through to a service STOP.
+            val token = AlarmReceiver.fallbackToken(originalAdmission) ?: return
+            getSystemService(NotificationManager::class.java).cancel(
+                AlarmReceiver.fallbackTag(token), AlarmReceiver.FALLBACK_NOTIFICATION_ID,
+            )
+            return
+        }
         val stopIntent = Intent(this, AlarmService::class.java).apply {
             action = AlarmService.ACTION_STOP
             putExtra(
